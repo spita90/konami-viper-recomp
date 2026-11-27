@@ -23,7 +23,8 @@
  * direction and a torque of 0-15. That command is played as it is, as a constant force on the
  * wheel's motor, so the centring, the kerbs and the crashes are the game's own.
  *
- * Elsewhere than Windows there is no device backend yet: the keyboard bindings work, no wheel.
+ * Devices and motors: DirectInput 8 on Windows; SDL joysticks and haptics on macOS and Linux. The
+ * phone apps have no device backend (the keyboard bindings only).
  */
 #include "runtime.h"
 #include "wheel.h"
@@ -48,6 +49,7 @@ typedef struct {
     unsigned vid, pid;
     int present[NAX], naxes, nbuttons, npovs;
     int ffb;                        /* reports a motor */
+    int wheel;                      /* the system calls it a steering wheel */
     int ff_slot;                    /* the axis the motor acts on, -1 = not said */
     int siblings;
     double axis[NAX];               /* -1..1 */
@@ -100,6 +102,8 @@ static double g_cap_axis[MAX_DEV][NAX];
 static uint8_t g_cap_btn[MAX_DEV][NBTN];
 static uint8_t g_cap_hat[MAX_DEV][NPOV];
 #define CAPTURE_MS 10000
+#define WHEEL_DEFAULT_RANGE 30      /* STEERING RANGE given to a wheel bound by itself */
+static Uint32 g_pedals_at;          /* after a scan: when a wheel's pedals are looked for (0 = not) */
 #define CAPTURE_AXIS_MOVE 0.45
 
 static char g_ffb_status[200] = "NO WHEEL";
@@ -591,8 +595,368 @@ static int ffb_running(void) { return g_fx != NULL; }
 static void ffb_retry_now(void) { g_fx_tried = 0; }
 static int ffb_device_index(void) { return g_fx ? g_fx_dev : -1; }
 
+#elif !defined(VIPER_MOBILE)
+/* ================================================================== macOS, Linux: SDL joysticks and haptics
+ * Every joystick SDL sees is opened, except the gamepads SDL knows by their layout (Xbox,
+ * PlayStation, Switch...), which stay the gamepad code's. The force feedback is an SDL haptic
+ * constant force: on macOS through the ForceFeedback framework (the wheel's driver must provide
+ * it), on Linux through the kernel's force feedback (evdev: hid-logitech, new-lg4ff, hid-fanatec...). */
+static SDL_JoystickID g_jid[MAX_DEV];   /* the devices open, as SDL knows them */
+static int g_seen;                      /* how many joysticks were attached at the scan, opened or not */
+static SDL_Haptic *g_fx;
+static int g_fx_id = -1, g_fx_dev = -1, g_fx_tried;
+static Sint16 g_fx_level;               /* the force played */
+static int g_fx_set;                    /* a level has been sent since the effect started */
+static Uint32 g_fx_retry, g_fx_check;
+
+/* the motor driven directly over HID (SDL_hid): see hid_begin */
+#define NO_LEVEL (-65536)
+enum { HID_NONE, HID_HIDPP, HID_LG4FF };
+static struct {
+    SDL_hid_device *h;
+    int proto;
+    unsigned char feature;                  /* HID++: the force feedback feature's index */
+    unsigned char slot;                     /* HID++: the constant force's slot (0 = not made yet) */
+    unsigned char report_id;                /* lg4ff: the output report's id (0: none) */
+    int level;                              /* the force sent, -32767..32767 (NO_LEVEL: none yet) */
+} g_hid = { .level = NO_LEVEL };
+
+/* a gamepad SDL knows: the gamepad code drives it (with rumble), not a binding */
+static int known_gamepad(int index) {
+    if (!SDL_IsGameController(index)) return 0;
+    if (SDL_JoystickGetDeviceType(index) == SDL_JOYSTICK_TYPE_WHEEL) return 0;
+    return SDL_GameControllerTypeForIndex(index) != SDL_CONTROLLER_TYPE_UNKNOWN;
+}
+
+static int backend_changed(void) {
+    int n = SDL_NumJoysticks();
+    if (n != g_seen) return 1;
+    for (int i = 0; i < g_ndev; i++) {      /* one of ours gone */
+        int found = 0;
+        for (int k = 0; k < n && !found; k++) found = SDL_JoystickGetDeviceInstanceID(k) == g_jid[i];
+        if (!found) return 1;
+    }
+    return 0;
+}
+
+static void hid_end(void);
+static void ffb_end(void) {
+    hid_end();
+    if (g_fx) {
+        if (g_fx_id >= 0) { SDL_HapticStopEffect(g_fx, g_fx_id); SDL_HapticDestroyEffect(g_fx, g_fx_id); }
+        SDL_HapticClose(g_fx);
+    }
+    g_fx = NULL;
+    g_fx_id = -1;
+    g_fx_dev = -1;
+    g_fx_set = 0;
+}
+
+static void backend_close(void) {
+    ffb_end();
+    for (int i = 0; i < g_ndev; i++)
+        if (g_dev[i].h) SDL_JoystickClose(g_dev[i].h);
+    g_ndev = 0;
+}
+
+static void backend_scan(void) {
+    backend_close();
+    int n = SDL_NumJoysticks();
+    g_seen = n;
+    for (int i = 0; i < n && g_ndev < MAX_DEV; i++) {
+        if (known_gamepad(i)) continue;
+        SDL_Joystick *j = SDL_JoystickOpen(i);
+        if (!j) continue;
+        Dev *d = &g_dev[g_ndev];
+        memset(d, 0, sizeof *d);
+        d->h = j;
+        d->ff_slot = -1;                    /* SDL does not say which axis the motor acts on */
+        g_jid[g_ndev] = SDL_JoystickInstanceID(j);
+        const char *nm = SDL_JoystickName(j);
+        while (nm && (*nm == ' ' || *nm == '\t')) nm++;
+        copy(d->base, sizeof d->base, nm && *nm ? nm : "device");
+        for (size_t e = strlen(d->base); e && (d->base[e - 1] == ' ' || d->base[e - 1] == '\t'); e--) d->base[e - 1] = 0;
+        d->vid = SDL_JoystickGetVendor(j);
+        d->pid = SDL_JoystickGetProduct(j);
+        int na = SDL_JoystickNumAxes(j), nb = SDL_JoystickNumButtons(j), nh = SDL_JoystickNumHats(j);
+        for (int s = 0; s < NAX && s < na; s++) d->present[s] = 1;
+        d->naxes = na < NAX ? na : NAX;
+        d->nbuttons = nb < NBTN ? nb : NBTN;
+        d->npovs = nh < NPOV ? nh : NPOV;
+        /* a motor SDL can drive, or a wheel whose motor may answer its own protocol (hid_begin) */
+        d->ffb = SDL_JoystickIsHaptic(j) == SDL_TRUE || SDL_JoystickGetType(j) == SDL_JOYSTICK_TYPE_WHEEL;
+        d->wheel = SDL_JoystickGetType(j) == SDL_JOYSTICK_TYPE_WHEEL;
+        for (int p = 0; p < NPOV; p++) d->pov[p] = -1;
+        g_ndev++;
+    }
+    g_fx_tried = 0;                         /* the motor is looked for again at once */
+}
+
+static void backend_poll(Dev *d) {
+    SDL_Joystick *j = d->h;
+    if (!j) return;                         /* (a device made up by tests/test_wheel.c) */
+    if (d == &g_dev[0]) SDL_JoystickUpdate();   /* once per poll: the direction detection polls outside the event loop */
+    for (int s = 0; s < d->naxes; s++) d->axis[s] = SDL_clamp(SDL_JoystickGetAxis(j, s) / 32767.0, -1.0, 1.0);
+    for (int b = 0; b < d->nbuttons; b++) d->btn[b] = SDL_JoystickGetButton(j, b) != 0;
+    for (int p = 0; p < d->npovs; p++) {
+        static const int k_pov[16] = { -1, 0, 9000, 4500, 18000, -1, 13500, -1, 27000, 31500, -1, -1, 22500, -1, -1, -1 };
+        d->pov[p] = k_pov[SDL_JoystickGetHat(j, p) & 15];
+    }
+}
+
+/* the effect's direction: the steering axis where SDL has it, else the first axis */
+static void fx_direction(SDL_HapticDirection *dir) {
+    memset(dir, 0, sizeof *dir);
+#ifdef SDL_HAPTIC_STEERING_AXIS
+    dir->type = SDL_HAPTIC_STEERING_AXIS;
 #else
-/* ================================================================== elsewhere: no devices yet */
+    dir->type = SDL_HAPTIC_CARTESIAN;
+#endif
+    dir->dir[0] = 1;
+}
+
+static void hid_set(double force);
+static void ffb_set(double force) {
+    if (g_hid.h) { hid_set(force); return; }
+    if (!g_fx || g_fx_id < 0) return;
+    Sint16 level = (Sint16)lround(SDL_clamp(force, -1.0, 1.0) * 32767);
+    if (g_fx_set && level == g_fx_level) return;
+    SDL_HapticEffect e;
+    memset(&e, 0, sizeof e);
+    e.type = SDL_HAPTIC_CONSTANT;
+    fx_direction(&e.constant.direction);
+    e.constant.length = SDL_HAPTIC_INFINITY;
+    e.constant.level = level;
+    if (SDL_HapticUpdateEffect(g_fx, g_fx_id, &e) < 0) {
+        rt_log("wheel: force %+.2f: %s\n", force, SDL_GetError());
+        g_fx_check = 0;                     /* looked at now */
+    }
+    g_fx_level = level;
+    g_fx_set = 1;
+}
+
+/* the effect stopped (another program, a sleep, the driver): started again */
+static void ffb_keep(Uint32 now) {
+    if (!g_fx || g_fx_id < 0 || (Sint32)(now - g_fx_check) < 0) return;
+    g_fx_check = now + 500;
+    if (!(SDL_HapticQuery(g_fx) & SDL_HAPTIC_STATUS)) return;
+    if (SDL_HapticGetEffectStatus(g_fx, g_fx_id) == 0) SDL_HapticRunEffect(g_fx, g_fx_id, 1);
+}
+
+/* ---- the motor driven directly over HID (SDL_hid), where the system has no force feedback driver
+ * for it (macOS: no wheel maker ships one). The protocols are the Linux drivers' (hid-logitech-hidpp,
+ * hid-lg4ff). One wheel at a time. */
+
+/* the classic Logitech wheels in their native mode (hid-lg4ff; ids from hid-ids.h) */
+static int lg4ff_wheel(unsigned vid, unsigned pid) {
+    static const unsigned short k[] = { 0xc293 /* WingMan Formula Force GP */, 0xc294 /* Driving Force / EX */,
+        0xc295 /* MOMO */, 0xc298 /* Driving Force Pro */, 0xc299 /* G25 */, 0xc29a /* Driving Force GT */,
+        0xc29b /* G27 */, 0xc24f /* G29 */, 0xc29c /* Wii wheel */, 0xca03 /* MOMO 2 */ };
+    if (vid != 0x046d) return 0;
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++)
+        if (pid == k[i]) return 1;
+    return 0;
+}
+
+/* a HID++ 2.0 request (report 0x11: device 0xFF, feature, function | software id 1, params) and its
+ * answer, which can come as a long (0x11) or very long (0x12) report; the joystick's own input
+ * reports in between are skipped. 0: no answer, -1: an error answer */
+static int hidpp_call(unsigned char feature, unsigned char function, const unsigned char *params, int np,
+                      unsigned char *answer, int wait) {
+    unsigned char req[20] = { 0x11, 0xff, feature, function };
+    memcpy(req + 4, params, (size_t)SDL_min(np, 16));
+    if (SDL_hid_write(g_hid.h, req, sizeof req) < 0) return -1;
+    if (!wait) return 1;
+    unsigned char rsp[64];
+    for (int tries = 0; tries < 40; tries++) {
+        int got = SDL_hid_read_timeout(g_hid.h, rsp, sizeof rsp, 25);
+        if (got <= 0 || (rsp[0] != 0x11 && rsp[0] != 0x12 && rsp[0] != 0x10)) continue;
+        if (rsp[2] == 0xff && rsp[3] == feature) return -1;          /* HID++ 2.0 error */
+        if (rsp[2] != feature || rsp[3] != function) continue;
+        if (answer) memcpy(answer, rsp + 4, 16);
+        return 1;
+    }
+    return 0;
+}
+
+/* the answers the wheel sends to the forces (not waited for), and its input reports: read and dropped */
+static void hid_drain(void) {
+    unsigned char buf[64];
+    for (int i = 0; i < 32 && SDL_hid_read_timeout(g_hid.h, buf, sizeof buf, 0) > 0; i++) {}
+}
+
+static void hid_end(void) {
+    if (!g_hid.h) return;
+    if (g_hid.proto == HID_HIDPP && g_hid.slot) {
+        unsigned char p[1] = { g_hid.slot };
+        hidpp_call(g_hid.feature, 0x41, p, 1, NULL, 1);         /* DESTROY_EFFECT */
+    } else if (g_hid.proto == HID_LG4FF) {
+        unsigned char stop[8] = { g_hid.report_id, 0x13 };      /* slot 1 off */
+        SDL_hid_write(g_hid.h, g_hid.report_id ? stop : stop + 1, g_hid.report_id ? 8 : 7);
+    }
+    SDL_hid_close(g_hid.h);
+    memset(&g_hid, 0, sizeof g_hid);
+    g_hid.level = NO_LEVEL;
+}
+
+static void hid_set(double force) {
+    if (!g_hid.h) return;
+    int level = (int)lround(SDL_clamp(force, -1.0, 1.0) * 32767);
+    hid_drain();
+    if (level == g_hid.level) return;
+    if (g_hid.proto == HID_HIDPP) {
+        /* DOWNLOAD_EFFECT: slot (0 = a new one), constant | autostart, length 0 (endless), delay 0,
+         * the force (s16, big-endian), no envelope; the first answer says the slot */
+        unsigned char p[14] = { g_hid.slot, 0x80, 0, 0, 0, 0, (unsigned char)((level >> 8) & 255), (unsigned char)(level & 255) };
+        unsigned char a[16];
+        if (!g_hid.slot) {
+            if (hidpp_call(g_hid.feature, 0x21, p, sizeof p, a, 1) == 1 && a[0]) g_hid.slot = a[0];
+        } else hidpp_call(g_hid.feature, 0x21, p, sizeof p, NULL, 0);
+    } else {
+        /* lg4ff: slot 1 constant force, 0x80 = none (8 bits: the level's top byte) */
+        int x = SDL_clamp(0x80 + level / 256, 0, 255);
+        unsigned char cmd[8] = { g_hid.report_id, 0x11, 0x08, (unsigned char)x, 0x80 };
+        if (x == 0x80) { cmd[1] = 0x13; cmd[2] = 0; cmd[3] = 0; cmd[4] = 0; }
+        SDL_hid_write(g_hid.h, g_hid.report_id ? cmd : cmd + 1, g_hid.report_id ? 8 : 7);
+    }
+    g_hid.level = level;
+}
+
+static int hid_begin(int di, char *err, size_t n) {
+    const Dev *d = &g_dev[di];
+    if (d->vid != 0x046d) { snprintf(err, n, "NO MOTOR"); return 0; }
+    struct SDL_hid_device_info *list = SDL_hid_enumerate(d->vid, d->pid), *e;
+    char path[512] = "";
+    for (e = list; e && !path[0]; e = e->next)          /* the HID++ collection if it has its own */
+        if (e->usage_page == 0xff43) copy(path, sizeof path, e->path);
+    if (!path[0] && list) copy(path, sizeof path, list->path);
+    SDL_hid_free_enumeration(list);
+    if (!path[0] || !(g_hid.h = SDL_hid_open_path(path, 0))) { snprintf(err, n, "NO HID ACCESS"); return 0; }
+    /* HID++: the root feature (index 0, function 0) gives the force feedback feature's index */
+    unsigned char want[2] = { 0x81, 0x23 }, a[16];
+    if (hidpp_call(0x00, 0x01, want, 2, a, 1) == 1 && a[0]) {
+        g_hid.proto = HID_HIDPP;
+        g_hid.feature = a[0];
+        hidpp_call(g_hid.feature, 0x11, NULL, 0, NULL, 1);      /* RESET_ALL: no spring, nothing playing */
+        rt_log("wheel: force feedback over HID++ on %s (feature %d)\n", d->id, g_hid.feature);
+        return 1;
+    }
+    if (lg4ff_wheel(d->vid, d->pid)) {
+        g_hid.proto = HID_LG4FF;
+        g_hid.report_id = 0;                                    /* the classic wheels' output report has no id */
+        unsigned char off[7] = { 0xf5 };                        /* autocenter off: the game centres the wheel */
+        SDL_hid_write(g_hid.h, off, sizeof off);
+        rt_log("wheel: force feedback over the Logitech classic protocol on %s\n", d->id);
+        return 1;
+    }
+    SDL_hid_close(g_hid.h);
+    g_hid.h = NULL;
+    snprintf(err, n, "NO MOTOR");
+    return 0;
+}
+
+static int ffb_begin(int di, char *err, size_t n) {
+    SDL_Haptic *h = SDL_JoystickIsHaptic(g_dev[di].h) == SDL_TRUE ? SDL_HapticOpenFromJoystick(g_dev[di].h) : NULL;
+    if (!h) {                               /* no driver for the motor: the wheel's own protocol */
+        if (!hid_begin(di, err, n)) return 0;
+        g_fx_dev = di;
+        g_fx_check = SDL_GetTicks() + 500;
+        return 1;
+    }
+    unsigned caps = SDL_HapticQuery(h);
+    if (!(caps & SDL_HAPTIC_CONSTANT)) { SDL_HapticClose(h); snprintf(err, n, "NO CONSTANT FORCE"); return 0; }
+    if (caps & SDL_HAPTIC_AUTOCENTER) SDL_HapticSetAutocenter(h, 0);     /* the game centres the wheel */
+    if (caps & SDL_HAPTIC_GAIN) SDL_HapticSetGain(h, 100);
+    SDL_HapticEffect e;
+    memset(&e, 0, sizeof e);
+    e.type = SDL_HAPTIC_CONSTANT;
+    fx_direction(&e.constant.direction);
+    e.constant.length = SDL_HAPTIC_INFINITY;
+    int id = SDL_HapticNewEffect(h, &e);
+#ifdef SDL_HAPTIC_STEERING_AXIS
+    if (id < 0) {                           /* a driver that does not take the steering axis */
+        e.constant.direction.type = SDL_HAPTIC_CARTESIAN;
+        id = SDL_HapticNewEffect(h, &e);
+    }
+#endif
+    if (id < 0 || SDL_HapticRunEffect(h, id, 1) < 0) {
+        snprintf(err, n, "EFFECT REFUSED");
+        rt_log("wheel: effect refused on %s: %s\n", g_dev[di].id, SDL_GetError());
+        if (id >= 0) SDL_HapticDestroyEffect(h, id);
+        SDL_HapticClose(h);
+        return 0;
+    }
+    g_fx = h;
+    g_fx_id = id;
+    g_fx_dev = di;
+    g_fx_set = 0;
+    g_fx_check = SDL_GetTicks() + 500;
+    return 1;
+}
+
+static int same_hardware(int a, int b) { return ieq(g_dev[a].base, g_dev[b].base); }
+
+/* as on Windows: the device chosen, else the steering device, else the first with a motor; then
+ * that device's namesakes, those that report a motor first */
+static void ffb_start(void) {
+    int first = -1, steer_di = -1;
+    for (int i = 0; i < g_nbind[ACT_STEER] && steer_di < 0; i++)
+        if (g_bind[ACT_STEER][i].type == B_AXIS && g_bind[ACT_STEER][i].di >= 0) steer_di = g_bind[ACT_STEER][i].di;
+    if (g_ffb_device[0]) {
+        Bind b = { .type = B_BUTTON };
+        copy(b.dev, sizeof b.dev, g_ffb_device);
+        for (int i = 0; i < g_ndev && first < 0; i++)
+            if (ieq(g_dev[i].id, g_ffb_device)) first = i;
+        if (first < 0) first = resolve(&b);
+    }
+    if (first < 0) first = steer_di;
+    for (int i = 0; i < g_ndev && first < 0; i++)
+        if (g_dev[i].ffb) first = i;
+    if (first < 0) { snprintf(g_ffb_status, sizeof g_ffb_status, g_ndev ? "NO MOTOR FOUND" : "NO WHEEL"); return; }
+    char errs[160] = "";
+    for (int pass = 0; pass < 2; pass++)
+        for (int k = -1; k < g_ndev; k++) {
+            int i = k < 0 ? first : k;
+            if (k >= 0 && (i == first || !same_hardware(first, i))) continue;
+            if (g_dev[i].ffb != (pass == 0)) continue;
+            char err[64];
+            if (ffb_begin(i, err, sizeof err)) {
+                snprintf(g_ffb_status, sizeof g_ffb_status, "%s", g_dev[i].name);
+                rt_log("wheel: force feedback on %s\n", g_dev[i].id);
+                return;
+            }
+            size_t len = strlen(errs);
+            snprintf(errs + len, sizeof errs - len, "%s%s", len ? ", " : "", err);
+            rt_log("wheel: no force feedback on %s: %s\n", g_dev[i].id, err);
+        }
+    snprintf(g_ffb_status, sizeof g_ffb_status, "NO MOTOR FOUND [%s]", errs);
+}
+
+static void backend_start(void *sdl_window) {
+    (void)sdl_window;
+    SDL_InitSubSystem(SDL_INIT_JOYSTICK | SDL_INIT_HAPTIC);
+    SDL_hid_init();
+}
+
+static void backend_stop(void) { backend_close(); SDL_hid_exit(); }
+
+static int ffb_running(void);
+static void ffb_tick(double force, int wanted, Uint32 now) {
+    if (!wanted) { if (ffb_running()) ffb_end(); g_fx_tried = 0; return; }
+    if (!ffb_running() && g_ndev && (!g_fx_tried || (Sint32)(now - g_fx_retry) >= 0)) {
+        g_fx_tried = 1;
+        g_fx_retry = now + 5000;            /* a wheel still starting up */
+        ffb_start();
+    }
+    ffb_set(force);
+    ffb_keep(now);
+}
+static int ffb_running(void) { return g_fx != NULL || g_hid.h != NULL; }
+static void ffb_retry_now(void) { g_fx_tried = 0; }
+static int ffb_device_index(void) { return ffb_running() ? g_fx_dev : -1; }
+
+#else
+/* ================================================================== the phone apps: no devices */
 static void backend_scan(void) {}
 static int backend_changed(void) { return 0; }
 static void backend_poll(Dev *d) { (void)d; }
@@ -752,7 +1116,62 @@ static void load(void) {
 static void scan(void) {
     backend_scan();
     name_devices();
+    /* nothing on the steering yet and a wheel plugged in: its first axis steers (X on every wheel;
+     * the pedals differ from one model to the next, so they are bound in the menu) */
+    if (!g_nbind[ACT_STEER])
+        for (int i = 0; i < g_ndev; i++)
+            if (g_dev[i].wheel && g_dev[i].present[0]) {
+                Bind b = { .type = B_AXIS, .code = 0, .di = i };
+                copy(b.dev, sizeof b.dev, g_dev[i].id);
+                bind_add(ACT_STEER, &b);
+                /* full lock at 30% of the axis: about 270 degrees in all on a 900 degree wheel, as
+                 * a cabinet's wheel, instead of half a turn and more each way */
+                if (g_range == 100) g_range = WHEEL_DEFAULT_RANGE;
+                rt_log("wheel: %s steers (its first axis, full lock at %d%%)\n", g_dev[i].id, g_range);
+                save();
+                break;
+            }
+    /* a Logitech wheel's paddles shift (right: up, button 5; left: down, button 6; G29, G920, G923),
+     * when the shifts have no device of their own yet */
+    for (int i = 0; i < g_ndev; i++) {
+        const Dev *d = &g_dev[i];
+        if (!d->wheel || d->vid != 0x046d || d->nbuttons < 6) continue;
+        static const int k_paddle[2][2] = { { ACT_SHIFT_UP, 4 }, { ACT_SHIFT_DOWN, 5 } };
+        int added = 0;
+        for (int k = 0; k < 2; k++) {
+            int a = k_paddle[k][0], devbound = 0;
+            for (int n = 0; n < g_nbind[a]; n++) devbound |= g_bind[a][n].type != B_KEY;
+            if (devbound) continue;
+            Bind b = { .type = B_BUTTON, .code = k_paddle[k][1], .di = i };
+            copy(b.dev, sizeof b.dev, d->id);
+            bind_add(a, &b);
+            added = 1;
+        }
+        if (added) { rt_log("wheel: %s: the paddles shift\n", d->id); save(); }
+        break;
+    }
+    /* its D-pad (the first hat) steps through the menus and the selections, and steers, when those
+     * have no device of their own yet: a wheel with bindings is no longer read as a gamepad */
+    for (int i = 0; i < g_ndev; i++) {
+        if (!g_dev[i].wheel || !g_dev[i].npovs) continue;
+        static const int k_hat_act[][2] = { { ACT_MENU_UP, 0 }, { ACT_MENU_RIGHT, 1 }, { ACT_MENU_DOWN, 2 }, { ACT_MENU_LEFT, 3 },
+                                            { ACT_STEER_RIGHT, 1 }, { ACT_STEER_LEFT, 3 } };
+        int added = 0;
+        for (size_t k = 0; k < sizeof k_hat_act / sizeof k_hat_act[0]; k++) {
+            int a = k_hat_act[k][0], devbound = 0;
+            for (int n = 0; n < g_nbind[a]; n++) devbound |= g_bind[a][n].type != B_KEY;
+            if (devbound) continue;
+            Bind b = { .type = B_HAT, .code = k_hat_act[k][1], .di = i };
+            copy(b.dev, sizeof b.dev, g_dev[i].id);
+            bind_add(a, &b);
+            added = 1;
+        }
+        if (added) { rt_log("wheel: %s: its D-pad moves through the menus\n", g_dev[i].id); save(); }
+        break;
+    }
     resolve_all();
+    g_pedals_at = SDL_GetTicks() + 500;     /* once the devices have reported where their axes are */
+    if (!g_pedals_at) g_pedals_at = 1;
     rt_log("wheel: %d device%s\n", g_ndev, g_ndev == 1 ? "" : "s");
     for (int i = 0; i < g_ndev; i++) {
         const Dev *d = &g_dev[i];
@@ -828,6 +1247,40 @@ static double bind_value(const Bind *b, int game, const Uint8 *keys, int focus) 
     return axis_value(b, d->axis[b->code]);
 }
 
+/* a wheel's pedals: the first three axes after the steering that rest at one end are the
+ * accelerator, the brake and the clutch, the clutch being the games' handbrake (the Logitech
+ * wheels; checked on a G920 on macOS). Pressed, they move away from where they rest. Each of those
+ * actions is bound only while it has nothing but keys; another layout is bound in the menu. */
+static int device_bound(int action) {
+    for (int n = 0; n < g_nbind[action]; n++)
+        if (g_bind[action][n].type != B_KEY) return 1;
+    return 0;
+}
+
+static void bind_pedals(void) {
+    static const int k_pedal[3] = { ACT_GAS, ACT_BRAKE, ACT_HANDBRAKE };
+    if (device_bound(ACT_GAS) && device_bound(ACT_BRAKE) && device_bound(ACT_HANDBRAKE)) return;
+    for (int i = 0; i < g_ndev; i++) {
+        const Dev *d = &g_dev[i];
+        if (!d->wheel) continue;
+        int found[3], nf = 0;
+        for (int s = 1; s < NAX && nf < 3; s++)
+            if (d->present[s] && fabs(d->axis[s]) > 0.9) found[nf++] = s;
+        if (nf < 2) continue;               /* no pedals on this one */
+        int added = 0;
+        for (int k = 0; k < nf; k++) {
+            if (device_bound(k_pedal[k])) continue;
+            Bind b = { .type = B_AXIS, .code = found[k], .inverted = d->axis[found[k]] > 0, .di = i };
+            copy(b.dev, sizeof b.dev, d->id);
+            bind_add(k_pedal[k], &b);
+            rt_log("wheel: %s: %s on axis %s\n", d->id, k_action_key[k_pedal[k]], k_axis_name[found[k]]);
+            added = 1;
+        }
+        if (added) { resolve_all(); save(); }
+        return;
+    }
+}
+
 static void capture_poll(Uint32 now);
 
 void wheel_poll(int focus, int keys_mode) {
@@ -835,6 +1288,7 @@ void wheel_poll(int focus, int keys_mode) {
     if (g_rescan && (Sint32)(now - g_rescan_at) >= 0 && g_cap < 0) { g_rescan = 0; if (backend_changed()) scan(); }
     Uint64 t0 = SDL_GetPerformanceCounter();
     for (int i = 0; i < g_ndev; i++) backend_poll(&g_dev[i]);
+    if (g_pedals_at && (Sint32)(now - g_pedals_at) >= 0 && g_cap < 0) { g_pedals_at = 0; bind_pedals(); }
     double took = ms_since(t0);
     g_t_poll_sum += took;
     if (took > g_t_poll_max) g_t_poll_max = took;
@@ -992,11 +1446,25 @@ void wheel_ffb_test(void) {
     if (!g_test_until) g_test_until = 1;
 }
 
-/* pushes one way for a moment and watches where the wheel goes: the motor's sign differs between
- * wheels, and the game must pull the way it means. Nothing has to be bound for it: the axes of
- * the device with the motor, and of the devices of the same name, are watched and the one that
- * moved the most is the wheel (a DirectInput wheel's axis grows to the right). A steering binding
- * on that hardware is used instead, with the direction it was bound in. */
+/* pushes one way for a moment, then the other way, and watches where the wheel goes: the motor's
+ * sign differs between wheels, and the game must pull the way it means. Both pushes count, so a
+ * wheel already at one end still tells (the push that moves it), and it ends about where it
+ * started, so the detection can be run again. Nothing has to be bound for it: the axes of the
+ * device with the motor, and of the devices of the same name, are watched and the one that moved
+ * the most is the wheel (a wheel's axis grows to the right). A steering binding on that hardware is
+ * used instead, with the direction it was bound in. */
+static void detect_push(double force, double (*at)[NAX]) {
+    g_detect_force = force;
+    for (int t = 0; t < 45; t++) {
+        wheel_ffb_update(0, 0);
+        SDL_Delay(10);
+    }
+    for (int i = 0; i < g_ndev; i++) {
+        backend_poll(&g_dev[i]);
+        memcpy(at[i], g_dev[i].axis, sizeof at[i]);
+    }
+}
+
 int wheel_ffb_detect(void) {
     if (g_ffb_strength <= 0) return 0;
     g_detecting = 1;
@@ -1005,36 +1473,38 @@ int wheel_ffb_detect(void) {
     wheel_ffb_update(0, 0);
     int fd = ffb_device_index();
     if (fd < 0) { g_detecting = 0; return 0; }
-    static double from[MAX_DEV][NAX];
+    static double from[MAX_DEV][NAX], pushed[MAX_DEV][NAX], back[MAX_DEV][NAX];
     for (int i = 0; i < g_ndev; i++) {
         backend_poll(&g_dev[i]);
         memcpy(from[i], g_dev[i].axis, sizeof from[i]);
     }
-    g_detect_force = 0.55;
-    for (int t = 0; t < 45; t++) {
-        wheel_ffb_update(0, 0);
-        SDL_Delay(10);
-    }
-    for (int i = 0; i < g_ndev; i++) backend_poll(&g_dev[i]);
+    detect_push(0.55, pushed);              /* one way */
+    detect_push(-0.55, back);               /* and back */
     g_detecting = 0;
     wheel_ffb_update(0, 0);
-    double moved = 0;
-    const Bind *steer = NULL;
-    for (int i = 0; i < g_nbind[ACT_STEER] && !steer; i++) {
+    int di = -1, slot = -1;
+    double sign = 1;
+    for (int i = 0; i < g_nbind[ACT_STEER] && di < 0; i++) {
         const Bind *b = &g_bind[ACT_STEER][i];
-        if (b->type == B_AXIS && b->di >= 0 && ieq(g_dev[b->di].base, g_dev[fd].base)) steer = b;
+        if (b->type == B_AXIS && b->di >= 0 && ieq(g_dev[b->di].base, g_dev[fd].base)) { di = b->di; slot = b->code; sign = b->inverted ? -1 : 1; }
     }
-    if (steer) moved = (g_dev[steer->di].axis[steer->code] - from[steer->di][steer->code]) * (steer->inverted ? -1 : 1);
-    else
+    if (di < 0) {
+        double most = 0;
         for (int i = 0; i < g_ndev; i++) {
             if (!ieq(g_dev[i].base, g_dev[fd].base)) continue;
-            for (int s = 0; s < NAX; s++)
-                if (g_dev[i].present[s] && fabs(g_dev[i].axis[s] - from[i][s]) > fabs(moved)) moved = g_dev[i].axis[s] - from[i][s];
+            for (int s = 0; s < NAX; s++) {
+                double m = fabs(pushed[i][s] - from[i][s]) + fabs(back[i][s] - pushed[i][s]);
+                if (g_dev[i].present[s] && m > most) { most = m; di = i; slot = s; }
+            }
         }
+    }
+    /* the positive push's movement, and the negative push's taken the other way */
+    double moved = di < 0 ? 0 : ((pushed[di][slot] - from[di][slot]) - (back[di][slot] - pushed[di][slot])) * sign;
     if (fabs(moved) < 0.03) { rt_log("wheel: direction detection: the wheel did not move (%+.3f)\n", moved); return 0; }
     g_ffb_invert = moved > 0;               /* a positive force turned it right: the game's right is that sign */
     save();
-    rt_log("wheel: force feedback direction %s (the wheel moved %+.2f)\n", g_ffb_invert ? "inverted" : "normal", moved);
+    rt_log("wheel: force feedback direction %s (the wheel moved %+.2f, %+.2f)\n", g_ffb_invert ? "inverted" : "normal",
+           di < 0 ? 0 : pushed[di][slot] - from[di][slot], di < 0 ? 0 : back[di][slot] - pushed[di][slot]);
     return 1;
 }
 

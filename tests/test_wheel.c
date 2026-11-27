@@ -163,6 +163,99 @@ int main(int argc, char **argv) {
 
     wheel_bind_defaults();
     assert(wheel_bind_count(ACT_STEER) == 0 && wheel_bind_count(ACT_COIN) == 1);
+
+#if !defined(_WIN32) && !defined(VIPER_MOBILE) && SDL_VERSION_ATLEAST(2, 24, 0)
+    /* the SDL backend (macOS, Linux) with a virtual wheel: found, named, read, bound, and gone */
+    /* the virtual wheel only: a real one plugged into this computer must not change the test */
+    SDL_SetHint("SDL_JOYSTICK_IOKIT", "0");
+    SDL_SetHint("SDL_JOYSTICK_MFI", "0");
+    SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "0");
+    assert(SDL_InitSubSystem(SDL_INIT_JOYSTICK) == 0);
+    SDL_VirtualJoystickDesc vd;
+    memset(&vd, 0, sizeof vd);
+    vd.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
+    vd.type = SDL_JOYSTICK_TYPE_WHEEL;
+    vd.naxes = 3;
+    vd.nbuttons = 12;
+    vd.nhats = 1;
+    vd.vendor_id = 0x046d;
+    vd.product_id = 0xc24f;
+    vd.name = "Test Wheel";
+    int vi = SDL_JoystickAttachVirtualEx(&vd);
+    assert(vi >= 0);
+    g_ndev = 0;
+    backend_scan();
+    name_devices();
+    resolve_all();
+    int vw = -1;
+    for (int i = 0; i < g_ndev; i++)
+        if (!strcmp(g_dev[i].id, "046D:C24F Test Wheel")) vw = i;
+    assert(vw >= 0);
+    assert(g_dev[vw].naxes == 3 && g_dev[vw].nbuttons == 12 && g_dev[vw].npovs == 1 && g_dev[vw].wheel && g_dev[vw].ffb);
+    SDL_Joystick *vj = g_dev[vw].h;
+    SDL_JoystickSetVirtualAxis(vj, 0, 32767);
+    SDL_JoystickSetVirtualAxis(vj, 1, -32768);
+    SDL_JoystickSetVirtualButton(vj, 4, 1);
+    SDL_JoystickSetVirtualHat(vj, 0, SDL_HAT_RIGHTUP);
+    for (int i = 0; i < g_ndev; i++) backend_poll(&g_dev[i]);
+    assert(g_dev[vw].axis[0] == 1.0 && g_dev[vw].axis[1] == -1.0 && g_dev[vw].btn[4] && !g_dev[vw].btn[3]);
+    assert(g_dev[vw].pov[0] == 4500 && pov_dir(g_dev[vw].pov[0], 0) && pov_dir(g_dev[vw].pov[0], 1));
+    SDL_JoystickSetVirtualHat(vj, 0, SDL_HAT_CENTERED);
+    /* the wheel turned to the right while STEERING AXIS waits: bound, and read through the binding */
+    SDL_JoystickSetVirtualAxis(vj, 0, 0);
+    poll(0);
+    wheel_capture_begin(ACT_STEER);
+    SDL_JoystickSetVirtualAxis(vj, 0, 26000);
+    poll(0);
+    assert(wheel_capture_active() < 0 && g_bind[ACT_STEER][0].type == B_AXIS && g_bind[ACT_STEER][0].code == 0 && g_bind[ACT_STEER][0].di == vw);
+    double pos;
+    SDL_JoystickSetVirtualAxis(vj, 0, -16384);
+    poll(0);
+    assert(wheel_steer(&pos) && pos < -0.45 && pos > -0.55);
+    /* a button as SHIFT UP */
+    wheel_capture_begin(ACT_SHIFT_UP);
+    SDL_JoystickSetVirtualButton(vj, 4, 0);
+    poll(0);
+    SDL_JoystickSetVirtualButton(vj, 4, 1);
+    poll(0);
+    assert(wheel_down(ACT_SHIFT_UP) && !wheel_pressed(ACT_SHIFT_UP));   /* held from the capture: not a new press */
+    SDL_JoystickSetVirtualButton(vj, 4, 0);
+    poll(0);
+    SDL_JoystickSetVirtualButton(vj, 4, 1);
+    poll(0);
+    assert(wheel_pressed(ACT_SHIFT_UP));
+    assert(!backend_changed());
+    /* nothing on the steering: a wheel's first axis is bound by itself (this one, or a real wheel
+     * listed before it) */
+    wheel_bind_defaults();
+    assert(wheel_bind_count(ACT_STEER) == 0);
+    scan();
+    assert(wheel_bind_count(ACT_STEER) == 1 && g_bind[ACT_STEER][0].type == B_AXIS && g_bind[ACT_STEER][0].code == 0);
+    assert(g_bind[ACT_STEER][0].di >= 0 && g_dev[g_bind[ACT_STEER][0].di].wheel);
+    /* and its pedals, resting at one end: the axes after the steering (accelerator, brake, clutch) */
+    SDL_JoystickSetVirtualAxis(vj, 1, 32767);
+    SDL_JoystickSetVirtualAxis(vj, 2, 32767);
+    for (int i = 0; i < g_ndev; i++) backend_poll(&g_dev[i]);
+    bind_pedals();
+    assert(wheel_bind_count(ACT_GAS) == 3 && wheel_bind_count(ACT_BRAKE) == 3);
+    /* the virtual wheel has no third pedal (axes: steering, two pedals); a real one listed first may */
+    assert(wheel_bind_count(ACT_HANDBRAKE) == 1 || g_bind[ACT_GAS][2].di != vw);
+    assert(g_bind[ACT_GAS][2].type == B_AXIS && g_bind[ACT_GAS][2].code == 1 && g_bind[ACT_GAS][2].inverted);
+    assert(g_bind[ACT_BRAKE][2].type == B_AXIS && g_bind[ACT_BRAKE][2].code == 2 && g_bind[ACT_BRAKE][2].inverted);
+    assert(g_dev[g_bind[ACT_GAS][2].di].wheel);
+    if (g_bind[ACT_GAS][2].di == vw) {      /* (not a real wheel listed first) */
+        SDL_JoystickSetVirtualAxis(vj, 1, -32768);
+        poll(0);
+        assert(wheel_value(ACT_GAS) == 1.0 && wheel_value(ACT_BRAKE) == 0);
+    }
+    bind_pedals();                          /* bound already: nothing more */
+    assert(wheel_bind_count(ACT_GAS) == 3);
+    SDL_JoystickDetachVirtual(vi);
+    SDL_PumpEvents();
+    assert(backend_changed());
+    backend_close();
+    wheel_bind_defaults();
+#endif
     remove(controls);
     SDL_Quit();
     puts("wheel binding tests: passed");

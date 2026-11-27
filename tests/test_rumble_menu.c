@@ -10,6 +10,7 @@ void frontend_set_stick_response(int v) { (void)v; }
 void voodoo_set_scale(int n) {(void)n;}
 void voodoo_set_filtering(int n) {(void)n;}
 void voodoo_set_wide(int n) {(void)n;}
+void voodoo_add_black_fill(unsigned rgb) { (void)rgb; }
 void rt_log(const char *s,...) {(void)s;}
 uint8_t *hw_nvram(void) {static uint8_t nv[8192];return nv;}
 uint64_t rt_now(void) {return 0;}
@@ -23,7 +24,8 @@ int main(int argc,char **argv) {
  assert(multiplier==400);
  multiplier=100;settings_load();assert(multiplier==400);
  for(int i=0;i<20;i++) enh_menu_action(ENH_LEFT);
- assert(multiplier==0);enh_menu_action(ENH_DOWN);enh_menu_action(ENH_OK);
+ /* BACK follows STICK RESPONSE, RUMBLE STRENGTH, FORCE FEEDBACK and INPUT MAPPING */
+ assert(multiplier==0);for(int i=0;i<3;i++) enh_menu_action(ENH_DOWN);enh_menu_action(ENH_OK);
  assert(!g_pause_controls&&g_paused);enh_menu_action(ENH_BACK);assert(!g_paused);
  g_frame=g_attract_frame=100;g_screen=SCREEN_PAGE;g_page=PAGE_CONTROLS;g_page_cursor=1;
  enh_menu_action(ENH_RIGHT);assert(multiplier==50);

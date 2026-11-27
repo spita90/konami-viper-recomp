@@ -14,6 +14,15 @@ version can change the build, the profiles or the command-line options.
   by its USB ids and name. The games' own force feedback (the cabinet's K-type motor command)
   plays as a constant force on the wheel's motor; a base that is two devices of one name
   (Fanatec) is handled, the motor being looked for among them.
+- Steering wheels on macOS and Linux (`runtime/wheel.c`, SDL): every joystick that is not a
+  known gamepad is a device to bind (wheels, pedals, shifters, button boxes). Force feedback
+  through the system's driver (Linux), else, on macOS, where no wheel has one, straight over
+  HID with the wheel's own protocol: Logitech HID++ (G920, G923 Xbox; checked on a G920) and
+  the Logitech classic protocol (G25, G27, G29, DFGT...; not checked yet).
+- A wheel plugged in works at once: the steering (full lock at 30%, about 270 degrees on a 900
+  degree wheel), the pedals (accelerator, brake, the clutch as the handbrake), the D-pad on the
+  menus and the selections, and a Logitech wheel's paddles as the shifts, each bound by itself
+  while it has nothing but keys.
 - INPUT MAPPING (OPTIONS → CONTROLS and the pause menu): every action can be bound, with up to
   four bindings each from any keys and devices, kept in `<executable>_controls.ini` for both
   modes. CONTROLS also has the wheel's force feedback strength, device and direction (with a
@@ -46,6 +55,8 @@ version can change the build, the profiles or the command-line options.
 
 ### Fixed
 
+- Force feedback direction detection: it pushed one way only, so after a few runs the wheel was
+  at its end and "did not move"; it now pushes both ways and ends where it started.
 - GPU renderer: a depth buffer shared by render targets of different widths clipped the wider
   one. The depth texture now grows to the widest target that uses it. In Xtrial this had cut
   off the right part of the soft focus, which showed as a dark band at the right of the picture.

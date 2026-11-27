@@ -140,7 +140,7 @@ technical design is in [ARCHITECTURE.md](ARCHITECTURE.md).
 - **Deluxe cabinet:** in every version the enhanced mode declares the cabinet with the
   force-feedback steering wheel and the handbrake, as Thrill Drive 2 JAA and AAA and GTI Club 2
   JAB have. Thrill Drive 2 EBB and GTI Club 2 EAA then have the handbrake, and the game sends its
-  force feedback (to nothing yet: wheels and gamepad rumble are still to come). The classic mode
+  force feedback, to a wheel's motor and as gamepad rumble. The classic mode
   keeps each version's own cabinet.
 - **Separate saves:** the enhanced mode keeps its own NVRAM, `<executable>_enhanced_nvram.bin`,
   so it never changes the classic mode's settings. Delete that file to set it up again.
@@ -185,9 +185,16 @@ F9 logs the raw stick and the steering sent to the game, ten times a second.
 
 ### Steering wheels and force feedback
 
-On Windows the ports use every USB game device that is attached, through DirectInput: a wheel
-base, pedals, a shifter, a handbrake, a button box, an arcade encoder. Nothing is chosen from a
-list of known models, and nothing is bound until you bind it (Xbox pads keep the layout above).
+The ports use every USB game device that is attached: a wheel base, pedals, a shifter, a
+handbrake, a button box, an arcade encoder. On Windows through DirectInput; on macOS and Linux
+through SDL. Gamepads keep the layout above (and their rumble).
+
+- **A wheel works when it is plugged in** (macOS and Linux): its first axis steers, with full
+  lock at 30% of its turn (about 270 degrees in all on a 900 degree wheel, as on a cabinet;
+  STEERING RANGE changes it), its pedals are the accelerator, the brake and, the clutch, the
+  handbrake; its D-pad moves through the menus and the selections; a Logitech wheel's paddles
+  shift up (right) and down (left). Each of these is set only while the action has nothing but
+  keys, so what you bind yourself stays. On Windows, bind them in INPUT MAPPING.
 
 - **INPUT MAPPING** (OPTIONS → CONTROLS, or the pause menu's CONTROLS) lists every action: the
   steering axis, steer left and right, accelerator, brake, handbrake, shift up and down, START
@@ -201,7 +208,7 @@ list of known models, and nothing is bound until you bind it (Xbox pads keep the
   - The menus keep their own keys (arrows, WASD, Enter, 1, Backspace, Esc), which cannot be
     taken away; the menu actions are for a wheel's buttons and hat.
   - The devices found are listed below the actions as J1, J2, ..., as the bindings name them.
-- **The devices are remembered** by their USB ids and product name, not by the order Windows
+- **The devices are remembered** by their USB ids and product name, not by the order the system
   lists them in, in `<executable>_controls.ini` next to the executable (`td2_controls.ini`),
   shared by the enhanced and the classic mode. The file can be edited by hand; its comments
   give the format.
@@ -223,6 +230,10 @@ list of known models, and nothing is bound until you bind it (Xbox pads keep the
     way it turns (let go of the wheel; nothing has to be bound for it).
   - TEST FFB shakes the wheel for a moment; its value says OK, or why no motor was found
     (another program holding the wheel is the usual reason).
+  - On Linux the force feedback goes through the kernel's driver of the wheel. macOS has no
+    force feedback driver for wheels, so the ports speak the wheel's own protocol: the Logitech
+    wheels for now (G920 and G923 Xbox, checked on a G920; G25, G27, G29, Driving Force GT and
+    older, not checked yet). Other makes steer and brake on macOS, without force feedback.
 - WHEEL RANGE is the part of the axis that is full lock, in percent (lower it on a 900 degree
   wheel, or set the rotation in the wheel's own software: the cabinets turn about 270
   degrees); WHEEL DEAD ZONE a dead zone around the centre.

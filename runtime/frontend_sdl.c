@@ -520,7 +520,14 @@ static void wheel_actions(Uint32 now) {
         if (wheel_pressed(ACT_MENU_RIGHT)) enh_name_step(1);
     } else if (enh_wheel_select_active()) {      /* the course select: a step per turn of the wheel */
         double pos;
-        int z = wheel_steer(&pos) && g_input_focus ? (pos < -0.35 ? -1 : pos > 0.35 ? 1 : 0) : 0;
+        /* a step each time the wheel is turned past 15% of its lock (about 70 degrees on a 900
+         * degree wheel), and back within 8% before the next one */
+        int z = zone;
+        if (wheel_steer(&pos) && g_input_focus) {
+            if (pos < -0.15) z = -1;
+            else if (pos > 0.15) z = 1;
+            else if (fabs(pos) < 0.08) z = 0;
+        } else z = 0;
         if (z && z != zone) enh_wheel_select_step(z);
         zone = z;
         if (left) enh_wheel_select_step(-1);

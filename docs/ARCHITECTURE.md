@@ -367,6 +367,27 @@ The modules use the PowerOpen/AIX ABI: function pointers are descriptors `{code,
       base that is several DirectInput devices of one product name (Fanatec) keeps them all;
       the motor is tried on the steering device and then on its namesakes, those that report a
       motor first, and the one on which the effect starts is used;
+    - On macOS and Linux (`wheel.c`, SDL backend) the same force is an SDL haptic constant
+      force (the steering axis direction, autocentre off, gain 100), through the system's force
+      feedback: Linux's kernel drivers (hid-logitech-hidpp, hid-lg4ff, hid-tmff2, hid-fanatec...).
+      macOS has none for the wheels (no maker ships the ForceFeedback plugin: a G920 is a
+      joystick there, `SDL_JoystickIsHaptic` 0), so a wheel without one is driven directly over
+      HID (`SDL_hid`, the protocols of the Linux drivers):
+      - Logitech HID++ 2.0 (G920, G923 Xbox): report 0x11 (20 bytes, device 0xFF, feature,
+        function | software id 1); the answers come as 0x11 or 0x12 (very long, 64 bytes) and
+        the joystick's input reports in between are skipped. The root feature (index 0,
+        function 0) gives the force feedback feature 0x8123's index (11 on a G920: 64 effects,
+        aperture 900 degrees); `RESET_ALL` (0x11) at the start (no spring); the force is a
+        `DOWNLOAD_EFFECT` (0x21): slot (0 = a new one, the answer gives it), constant | autostart
+        (0x80), length 0, delay 0, the force s16 big-endian, no envelope; sent again with the
+        slot for each new level, without waiting for the answer (read and dropped each frame);
+        `DESTROY_EFFECT` (0x41) at the end. Any Logitech wheel that answers the root feature is
+        taken this way, without a list of models. Checked on a G920 on macOS.
+      - Logitech classic (hid-lg4ff: Driving Force, DF Pro, DFGT, G25, G27, G29, MOMO, by product
+        id): 7-byte output reports, autocentre off `F5 00…`, slot 1 constant force
+        `11 08 xx 80 00 00 00` (0x80 = no force), `13 00…` to stop. Not checked on a wheel.
+      - The direction detection pushes one way and then the other and reads both movements, so
+        a wheel already at one end still tells, and it ends about where it started.
   - **K056230 LANC** (registers and 8 KB of RAM, needed by the boot self-test);
   - 16552 UART (output goes to the log);
   - serial port at `0xFF300000`;
@@ -449,13 +470,27 @@ The modules use the PowerOpen/AIX ABI: function pointers are descriptors `{code,
 
 - **Bindings** (`wheel.c`): each action (steering axis, steer left/right, accelerator, brake,
   handbrake, shifter, START, COIN, TEST, SERVICE, pause, the menus' moves) has up to four
-  bindings: keys (SDL scancodes) and, on Windows, buttons, hats and axes of every DirectInput
-  game device attached except Xbox pads and vJoy. A device is remembered as "VID:PID product
+  bindings: keys (SDL scancodes) and buttons, hats and axes of every game device attached: on
+  Windows every DirectInput game device except Xbox pads and vJoy; on macOS and Linux every SDL
+  joystick except the gamepads SDL knows by their layout (Xbox, PlayStation, Switch...), which
+  the gamepad code keeps, with rumble. The phone apps have keys only. A device is remembered as "VID:PID product
   name" (with its shape, `[A8 B108]`, when several share the name) and found again by that id,
   else by its name, else by its product with what is bound present. The frontend reads the
   actions once per loop as held state; the keys of a menu or of the name entry stay released
   for the game until let go. A bound steering axis positions the wheel directly, without the
   ramp of the keys and the stick. `<binary>_controls.ini` holds them for both modes.
+  - **A wheel plugged in is bound by itself** (macOS, Linux: the devices SDL calls wheels), each
+    action only while it has nothing but keys, and saved: the steering is its first axis, full
+    lock at 30% (`WHEEL_DEFAULT_RANGE`: about 270 degrees in all on a 900 degree wheel; at 100%
+    a G920 needed half a turn and more each way, and the selections much turning); the pedals
+    are the first axes after it that rest at one end, half a second after the scan (before,
+    SDL may not have read them): accelerator, brake, and the clutch as the handbrake, pressed
+    away from where they rest; the D-pad (the first hat) moves through the menus and the
+    selections and steers; a Logitech wheel's paddles shift (buttons 5 and 6: right up, left
+    down). Measured on a G920 on macOS: axes steering, accelerator, brake, clutch, resting at
+    +32767; paddles 4 and 5; the H shifter's gears 1-6 buttons 12-17, reverse 11.
+  - The wheel selects (the course select) step when the wheel turns past 15% of its lock and
+    comes back within 8%, not 35%.
 - **SDL2 frontend** (`frontend_sdl.c`):
   - The main thread handles the window, events and vsync presentation. The window is 512×384,
     scaled 2× by default and resizable; F11 toggles fullscreen.
