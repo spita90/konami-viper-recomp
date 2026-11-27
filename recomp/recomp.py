@@ -32,14 +32,25 @@ def be32(d, o):
     return struct.unpack_from('>I', d, o)[0]
 
 
-def load_modules(work, modules=None):
+def kernel_layout(kernel=None):
+    """(entry, header offset) of the resident kernel: profile "kernel" (default: TD2/GTI2 layout)."""
+    kernel = kernel or {}
+    return int(kernel.get('entry', '0x10'), 16), int(kernel.get('header', '0x14'), 16)
+
+
+def load_modules(work, modules=None, kernel=None):
     mods = []
 
-    # resident kernel (decompressed by the BIOS from the boot block to RAM 0)
+    # resident kernel (decompressed by the BIOS from the boot block to RAM 0). Its header
+    # {base, text_end, data_start, data_offset, data_len, bss_len, toc} says where it is linked:
+    # at 0 (TD2, GTI2), or in the RAM mirror at 0x01000000 (Xtrial: it starts at the low entry with
+    # the MMU off, then turns it on and jumps up). Code reached through its low alias (entry,
+    # exception vectors) runs through the mirror fallback of rt_lookup.
     k = open(os.path.join(work, 'kernel.bin'), 'rb').read()
-    ktext_end = be32(k, 0x18)
-    mods.append(Module('kernel', 'k', k, 0, toc=be32(k, 0x2c), text=(0x10, ktext_end),
-                       entries=[0x10, 0x500, 0x900, 0xc00]))
+    kentry, hdr = kernel_layout(kernel)
+    kbase, ktext_end, ktoc = be32(k, hdr), be32(k, hdr + 4), be32(k, hdr + 0x18)
+    mods.append(Module('kernel', 'k', k, kbase, toc=ktoc, text=(kbase + 0x10, ktext_end),
+                       entries=[kbase + a for a in (kentry, 0x500, 0x900, 0xc00)]))
 
     # BIOS 941B01: only the uncompressed exception vectors are ever reached from the kernel
     b = open(os.path.join(work, 'bios.bin'), 'rb').read()
@@ -101,7 +112,7 @@ def main(gid):
     os.makedirs(out, exist_ok=True)
     hints = g.get('hints', {})
     hooks = ((g.get('enhanced') or {}).get('hooks') or {})   # {module: {"0xADDR": name}}
-    mods = load_modules(work, g['modules'])
+    mods = load_modules(work, g['modules'], g.get('kernel'))
     all_funcs = {}
     for m in mods:
         t0 = time.time()

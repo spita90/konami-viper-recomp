@@ -47,7 +47,18 @@ static int module_resident(const RtModuleInfo *m) {
     return 1;
 }
 
+static RtFn lookup_at(uint32_t addr);
+
+/* Code recompiled at one RAM alias and entered through the other (16 MB mirrored at 0x01000000):
+ * Xtrial's kernel is linked in the mirror but the BIOS enters it at 0x2000 and the exception
+ * vectors are taken at their low addresses. Tried only on a miss, so the hot path is unchanged. */
 RtFn rt_lookup(uint32_t addr) {
+    RtFn fn = lookup_at(addr);
+    if (!fn && addr < RAM_LIMIT) fn = lookup_at(addr ^ (RAM_MASK + 1));
+    return fn;
+}
+
+static RtFn lookup_at(uint32_t addr) {
     uint32_t w = (addr < RAM_LIMIT) ? LD32(addr) : 0;
     RtFn any = NULL, match = NULL;
     int nmatch = 0;

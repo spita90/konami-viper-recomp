@@ -151,6 +151,9 @@ static void widen_slot(int s, double f) {    /* f: new factor / applied factor *
     STF32(fr + 4, mid + half * f);
 }
 
+void voodoo_add_black_fill(unsigned rgb);
+static const unsigned k_black_fills[] = GAME_ENH_WIDE_BLACK_FILLS;
+
 static void set_aspect(int a) {              /* the Voodoo margin follows from the next frame */
     if (GAME_ENH_WIDE_VIEWPORT) voodoo_set_wide(k_wide_margin[a]);
 }
@@ -398,8 +401,9 @@ static void parse_extra(void) {
 
 static void blank(const BlankString *b) {
     size_t n = strlen(b->text);
-    if (!n || b->addr + n >= RAM_SIZE) return;
-    if (memcmp(g_ram + b->addr, b->text, n) == 0) g_ram[b->addr] = 0;
+    uint32_t a = b->addr & RAM_MASK;      /* Xtrial's strings are in the RAM mirror (0x01xxxxxx) */
+    if (!n || b->addr >= RAM_LIMIT || a + n >= RAM_SIZE) return;
+    if (memcmp(g_ram + a, b->text, n) == 0) g_ram[a] = 0;
 }
 
 /* Text textures with typos (Thrill Drive 2's Italian "per Tasmissone Maniale"): the profile's
@@ -653,6 +657,7 @@ void enh_init(const char *work, const char *settings) {
     count_game_options();
     apply_scale();
     set_aspect(g_set.aspect);
+    for (int i = 0; k_black_fills[i]; i++) voodoo_add_black_fill(k_black_fills[i]);
     voodoo_set_filtering(enh_filtering());
     const char *file = GAME_ENH_FONT_FILE;
     if (!file) return;
@@ -667,6 +672,14 @@ void enh_init(const char *work, const char *settings) {
         ok = !fseek(f, (long)k_font_pages[i], SEEK_SET) && fread(atlas + page * i, 1, page, f) == page;
     if (f) fclose(f);
     if (!ok) { rt_log("enhanced: cannot read the menu font from %s\n", path); free(atlas); return; }
+#if GAME_ENH_FONT_FLIP
+    for (int i = 0; i < npages; i++)           /* pages stored bottom row first: turn them upright */
+        for (int y = 0; y < GAME_ENH_FONT_PAGE_H / 2; y++) {
+            uint8_t *a = atlas + page * i + (size_t)y * GAME_ENH_FONT_W;
+            uint8_t *b = atlas + page * i + (size_t)(GAME_ENH_FONT_PAGE_H - 1 - y) * GAME_ENH_FONT_W;
+            for (int x = 0; x < GAME_ENH_FONT_W; x++) { uint8_t t = a[x]; a[x] = b[x]; b[x] = t; }
+        }
+#endif
     g_font_h = GAME_ENH_FONT_PAGE_H * npages;
     for (const FontRow *r = k_font_rows; r->size >= 0; r++) {
         const FontSize *fs = &k_font_sizes[r->size];
@@ -2067,13 +2080,14 @@ static void draw_menu(uint32_t *fb, int w, int h) {
     if (g_screen == SCREEN_NET || g_screen == SCREEN_NET_JOIN) { draw_net(fb, w, h); return; }
     int lang = menu_language();
     if (g_screen == SCREEN_MAIN) {
-        /* a compact panel on the left, so the attract stays visible */
-        const int z = FONT_MEDIUM, step = font_height(z) * 7 / 8, pad = 12, left = 24;
+        /* a compact panel at the lower left (or right: profile menu_side), so the attract stays visible */
+        const int z = FONT_MEDIUM, step = font_height(z) * 7 / 8, pad = 12;
         int tw = 0, items[MAX_MAIN_ITEMS], n = main_items(items);
         for (int i = 0; i < n; i++) {
             int iw = text_width(z, T(items[i]));
             if (iw > tw) tw = iw;
         }
+        const int left = GAME_ENH_MENU_RIGHT ? w - 24 - (tw + 2 * pad) : 24;
         int ph = n * step + 2 * pad - (step - font_height(z));
         int y0 = h - ph - 40;          /* lower left */
         dim_rect(fb, w, h, left, y0, left + tw + 2 * pad, y0 + ph, 150);

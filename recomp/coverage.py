@@ -10,7 +10,7 @@ from analyze import discover
 
 def main(gid, only=None, show=20):
     g = game.load(gid)
-    for m in load_modules(game.work_dir(g), g['modules']):
+    for m in load_modules(game.work_dir(g), g['modules'], g.get('kernel')):
         if only and m.name != only:
             continue
         funcs, entries = discover(m, apply_hints(m, g.get('hints', {}).get(m.name, {})))

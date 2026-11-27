@@ -10,6 +10,7 @@ game/comcar/cc_set_euro.zin
 game/comcar/cc_set_jp.zin
 game/comcar/cc_set_usa.zin
 game/comcar/cc_test.zin
+game/data/demo/replayseq.zin
 game/demo/attract_demo.zin
 game/demo/loopdemo_a.zin
 game/demo/loopdemo_b.zin
@@ -255,6 +256,9 @@ sound/adp/bgm_009.adp
 sound/adp/bgm_010.adp
 sound/adp/bgm_011.adp
 sound/adp/bgm_012.adp
+sound/adp/bgm_013.adp
+sound/adp/bgm_014.adp
+sound/adp/bgm_015.adp
 sound/adp/clear.adp
 sound/adp/demoa.adp
 sound/adp/demob.adp
@@ -302,6 +306,9 @@ sound/adp/stage3g.adp
 sound/adp/stage3h.adp
 sound/adp/stage3i.adp
 sound/adp/stage3j.adp
+sound/adp/start01.adp
+sound/adp/start02.adp
+sound/adp/start03.adp
 sound/data/data.bin
 sound/prog.zin
 sound/tool/iir.bin
@@ -313,4 +320,15 @@ sound/wave/wave04/wave04.bin
 sound/wave/wave05/wave05.bin
 sound/wave/wave06/wave06.bin
 sound/wave/wave07/wave07.bin
+sound/wave/wave11/wave11.bin
+sound/wave/wave12/wave12.bin
+sound/wave/wave13/wave13.bin
+sound/wave/wave14/wave14.bin
+sound/wave/wave15/wave15.bin
+sound/wave/wave16/wave16.bin
+sound/wave/wave17/wave17.bin
+sound/wave/wave18/wave18.bin
+sound/wave/wave19/wave19.bin
+sound/wave/wave20/wave20.bin
+sound/wave/wave21/wave21.bin
 system/prog.zin

@@ -21,6 +21,7 @@ using namespace voodoo;
 // shadow render targets (frames in between) are keyed by the buffer offset with this bit, and
 // the slot in bits 24-28 (the VRAM is 8 MB)
 static constexpr u32 SHADOW = 0x80000000u;
+static constexpr u32 TARGET_OFFSET = 0x00ffffffu;   // a target key's buffer offset
 
 namespace {
 
@@ -197,13 +198,17 @@ struct voodoo_1_device::gpu_state
 	run_target run_targets[8];
 	u32 run_ntargets = 0;
 	// colour buffers the GPU drew into: what it drew (native) since the VRAM copy last got it
-	struct target_info { u32 rowpixels = 0; s32 x0 = 0, y0 = 0, x1 = 0, y1 = 0; bool dirty = false, unsnapped = false; };
+	struct target_info { u32 rowpixels = 0; s32 x0 = 0, y0 = 0, x1 = 0, y1 = 0; bool dirty = false, unsnapped = false; u64 seq = 0; };
 	std::unordered_map<u32, target_info> targets;
 	u32 targets_dirty = 0;
+	u64 draw_seq = 0;                       // target_info::seq: when a target was last drawn
 	size_t last_copy = ~size_t(0);          // cmds index of the last CMD_COPY (to merge row blits)
 	// widescreen motion blur, as blur_quad: the textures the blits filled from a render target
 	struct blur_tex { std::vector<s16> srcrow; s32 coloffs = 0; unsigned long long filled = 0, done = ~0ull; };
 	std::unordered_map<u32, blur_tex> blur;
+	// widescreen soft focus (gpu_soft_margins): the frame and s step of the last quad drawn
+	unsigned long long soft_swap = 0;
+	s64 soft_ds = 0;
 };
 
 
@@ -306,6 +311,11 @@ void voodoo_1_device::gpu_mark_pages(u32 addr, u32 bytes)
 		u64 const bit = u64(1) << (p & 63);
 		if (!(word & bit))
 		{
+			// a target drawn there and not yet copied to the VRAM copy is older than this write:
+			// copied now, or the texture use that copies it would put it over what the CPU wrote
+			// (Xtrial: the soft focus target of the attract mode over a truck's texture)
+			if (g.targets_dirty)
+				gpu_resolve(p << vgpu::PAGE_SHIFT, (p + 1) << vgpu::PAGE_SHIFT);
 			word |= bit;
 			g.dirty_gen++;              // only a newly dirty page needs the textures checked again
 		}
@@ -604,6 +614,7 @@ void voodoo_1_device::gpu_drawn(s32 x0, s32 y0, s32 x1, s32 y1)
 		}
 	}
 	t.unsnapped = true;
+	t.seq = ++g.draw_seq;
 	if (!t.dirty)
 	{
 		t.dirty = true;
@@ -655,24 +666,59 @@ void voodoo_1_device::gpu_copy(u32 const *w)
 	cmds.push_back({ vgpu::CMD_COPY, offset, 0, 0, 0, 0 });
 }
 
+// a target the textures and blits of what is being drawn see: outside the sandbox the real
+// ones; in a frame in between its own shadow ones and the real ones (frames in between draw
+// every buffer into shadow targets, so a 2D blit from the picture or a texture drawn in that
+// frame is the shadow one: Xtrial's soft focus copies the picture and draws a target it reads)
+// the picture being drawn: a game frame, or one of its frames in between (the swap count stays
+// the same in the sandbox), for the "other triangle of the quad" checks
+u64 voodoo_1_device::gpu_frame_id() const
+{
+	auto const &g = *m_gpu;
+	return (u64(g_voodoo_swaps) << 8) | (g.shadow ? (g.sandbox_runs & 0xff) : 0);
+}
+
+bool voodoo_1_device::gpu_target_here(u32 key) const
+{
+	auto const &g = *m_gpu;
+	return !(key & SHADOW) || (g.shadow && (key & ~TARGET_OFFSET) == (SHADOW | g.shadow_slot << 24));
+}
+
 // before a texture reads [lo, hi): the targets drawn there go into the VRAM copy
 void voodoo_1_device::gpu_resolve(u32 lo, u32 hi)
 {
 	auto &g = *m_gpu;
 	if (g.targets_dirty == 0)
 		return;
+	auto overlaps = [lo, hi](u32 key, auto const &t)
+	{
+		u32 const stride = t.rowpixels * 2, base = key & TARGET_OFFSET;
+		return base + u32(t.y1) * stride > lo && base + u32(t.y0) * stride < hi;
+	};
+	// in a frame in between, a texture drawn in an earlier picture (Xtrial's soft focus: the
+	// picture's veil is the target the previous picture built) is the latest shadow one of any
+	// slot, the frame in between before, not the real one of the game frame
+	u32 latest = ~0u;
+	if (g.shadow)
+	{
+		u64 seq = 0;
+		for (auto const &it : g.targets)
+			if ((it.first & SHADOW) && it.second.dirty && it.first != g.color && it.second.seq > seq && overlaps(it.first, it.second))
+				latest = it.first, seq = it.second.seq;
+	}
 	for (auto &it : g.targets)
 	{
 		auto &t = it.second;
 		u32 const stride = t.rowpixels * 2;
-		if (!t.dirty || it.first == g.color)
+		if (!t.dirty || it.first == g.color || !overlaps(it.first, t))
 			continue;
-		u32 const a = it.first + u32(t.y0) * stride, b = it.first + u32(t.y1) * stride;
-		if (b <= lo || a >= hi)
+		if (latest != ~0u ? it.first != latest : !gpu_target_here(it.first))
 			continue;
+		u32 const base = it.first & TARGET_OFFSET;
+		u32 const a = base + u32(t.y0) * stride, b = base + u32(t.y1) * stride;
 		s32 const x0 = t.x0 & ~1, x1 = std::min((t.x1 + 1) & ~1, s32(t.rowpixels));   // whole words
-		u32 const w[vgpu::COPY_WORDS] = { it.first, t.rowpixels, it.first, stride, u32(x0), u32(t.y0), 1,
-			it.first, stride, u32(x0), u32(t.y0), u32(x1 - x0), u32(t.y1 - t.y0) };
+		u32 const w[vgpu::COPY_WORDS] = { it.first, t.rowpixels, base, stride, u32(x0), u32(t.y0), 1,
+			base, stride, u32(x0), u32(t.y0), u32(x1 - x0), u32(t.y1 - t.y0) };
 		gpu_copy(w);
 		gpu_clean(a, b);
 		t.dirty = false;
@@ -686,11 +732,26 @@ bool voodoo_1_device::gpu_blit(u32 srcbase, u32 srcstride, s32 sx, s32 sy, u32 d
 	if (w <= 0 || h <= 0)
 		return true;
 	u32 const src = srcbase + u32(sy) * srcstride + u32(sx) * 2;
-	for (auto const &it : g.targets)
+	// the target whose buffer holds the source: the nearest one below it (a target spans 512 rows
+	// of the VRAM and uses 384, so the first rows of the next buffer are in its span too: taken in
+	// the hash table's order, Xtrial's soft focus copied pieces of the other buffer); in a frame in
+	// between, of the same buffer, the shadow target drawn in it
+	auto source = g.targets.end();
+	u32 source_base = 0;
+	for (auto it = g.targets.begin(); it != g.targets.end(); ++it)
 	{
-		u32 const size = it.second.rowpixels * 2 * vgpu::NATIVE_ROWS;
-		if (src < it.first || src >= it.first + size || it.second.rowpixels == 0)
+		u32 const base = it->first & TARGET_OFFSET, size = it->second.rowpixels * 2 * vgpu::NATIVE_ROWS;
+		if (src < base || src >= base + size || it->second.rowpixels == 0 || !gpu_target_here(it->first))
 			continue;
+		if (source == g.targets.end() || base > source_base || (base == source_base && (it->first & SHADOW)))
+		{
+			source = it;
+			source_base = base;
+		}
+	}
+	if (source != g.targets.end())
+	{
+		auto const &it = *source;
 		// widescreen: the finished picture, margins included, for the blur quads; and which source
 		// row each texture row holds
 		if (m_wide)
@@ -711,6 +772,7 @@ bool voodoo_1_device::gpu_blit(u32 srcbase, u32 srcstride, s32 sx, s32 sy, u32 d
 					bt.srcrow[y0 + r] = s16(sy + r);
 				}
 			bt.filled = g_voodoo_swaps;
+			m_blur_frame_swap = g_voodoo_swaps;
 		}
 		u32 const words[vgpu::COPY_WORDS] = { it.first, it.second.rowpixels, srcbase, srcstride, u32(sx), u32(sy), 1,
 			dstbase, dststride, u32(x0), u32(y0), u32(w), u32(h) };
@@ -751,9 +813,10 @@ s32 voodoo_1_device::gpu_blur_quad(poly_data const &poly, voodoo_renderer::verte
 	for (s32 v = 0; v < qy1 - qy0; v++)
 		if (bt.srcrow[v] != bufrow(qy0 + v))
 			return -1;
-	if (bt.done == g_voodoo_swaps)
+	u64 const frame = gpu_frame_id();
+	if (bt.done == frame)
 		return 256 * 128;                       // the other triangle of the quad: already drawn
-	bt.done = g_voodoo_swaps;
+	bt.done = frame;
 
 	gpu_target(poly.destbase, poly.depthbase);
 	u32 st[vgpu::STATE_WORDS];
@@ -791,6 +854,60 @@ s32 voodoo_1_device::gpu_blur_quad(poly_data const &poly, voodoo_renderer::verte
 	g.list.verts.insert(g.list.verts.end(), quad, quad + 6);
 	gpu_draw(6, gl_key(poly.raster.fbzmode().raw(), poly.raster.alphamode().raw(), false), t[vgpu::T_STATE]);
 	return 256 * 128;
+}
+
+
+// the GPU's record of a frame copied into the texture at tex in this frame (soft_tile)
+bool voodoo_1_device::gpu_frame_copy(u32 tex, s32 &coloffs, std::vector<s16> const *&srcrow)
+{
+	auto &g = *m_gpu;
+	auto it = g.blur.find(tex);
+	if (it == g.blur.end() || it->second.filled != g_voodoo_swaps)
+		return false;
+	coloffs = it->second.coloffs;
+	srcrow = &it->second.srcrow;
+	return true;
+}
+
+// widescreen: the margins of a quad of Xtrial's soft focus (soft_quad), as soft_margins, from the
+// snapshot of the frame (taken at its first copy); the game's quad draws the 4:3 picture
+void voodoo_1_device::gpu_soft_margins(poly_data const &poly, soft_map const &map)
+{
+	auto &g = *m_gpu;
+	if (g.soft_swap == gpu_frame_id() && g.soft_ds == poly.ds0dx)
+		return;                                 // the other triangle of the quad: already drawn
+	g.soft_swap = gpu_frame_id();
+	g.soft_ds = poly.ds0dx;
+	s32 const n = m_hires_scale, m = m_wide;
+	if (m <= 0)
+		return;
+	gpu_target(poly.destbase, poly.depthbase);
+	u32 st[vgpu::STATE_WORDS];
+	gpu_common_state(poly, st);
+	auto &tris = g.list.tris;
+	u32 const index = u32(tris.size() / vgpu::TRI_WORDS);
+	tris.resize(tris.size() + vgpu::TRI_WORDS, 0);
+	u32 *t = &tris[size_t(index) * vgpu::TRI_WORDS];
+	t[vgpu::T_FLAGS] = vgpu::TF_SOFT;
+	t[vgpu::T_START + 0] = m_reg.start_r();
+	t[vgpu::T_START + 1] = m_reg.start_g();
+	t[vgpu::T_START + 2] = m_reg.start_b();
+	t[vgpu::T_START + 3] = m_reg.start_a();
+	static_assert(sizeof(soft_map) == 10 * sizeof(float));
+	memcpy(&t[vgpu::T_DX], &map, sizeof map);   // T_DX .. T_DY + 4: the chain (shader TF_SOFT)
+	t[vgpu::T_STATE] = gpu_state_index(st);
+	// the picture's rows, following the Y origin; the margins left and right
+	s32 y0 = 0, y1 = 384;
+	if (m_reg.fbz_mode().y_origin())
+		std::tie(y0, y1) = std::make_pair(m_renderer->yorigin() + 1 - y1, m_renderer->yorigin() + 1 - y0);
+	float const fy0 = float(std::max(0, y0) * n), fy1 = float(y1 * n);
+	float const l0 = 0, l1 = float(m * n), r0 = float((m_display_w + m) * n), r1 = float((m_display_w + 2 * m) * n);
+	vgpu::vertex const quad[12] = {
+		{ l0, fy0, index }, { l1, fy0, index }, { l0, fy1, index }, { l1, fy0, index }, { l1, fy1, index }, { l0, fy1, index },
+		{ r0, fy0, index }, { r1, fy0, index }, { r0, fy1, index }, { r1, fy0, index }, { r1, fy1, index }, { r0, fy1, index } };
+	g.list.verts.insert(g.list.verts.end(), quad, quad + 12);
+	// no depth test (the game's quads test it at the near plane and do not write it), as soft_margins
+	gpu_draw(12, gl_key(poly.raster.fbzmode().raw() & ~0x10u, poly.raster.alphamode().raw(), false), t[vgpu::T_STATE]);
 }
 
 

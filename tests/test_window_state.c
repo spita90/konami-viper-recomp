@@ -16,6 +16,7 @@ void nvram_save(void) {}
 void voodoo_set_scale(int n) { (void)n; }
 void voodoo_set_filtering(int n) { (void)n; }
 void voodoo_set_wide(int n) { (void)n; }
+void voodoo_add_black_fill(unsigned rgb) { (void)rgb; }
 unsigned long long voodoo_swap_count(void) { return 0; }
 
 static char g_text[4096];

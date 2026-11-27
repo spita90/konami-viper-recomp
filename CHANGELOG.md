@@ -18,11 +18,45 @@ version can change the build, the profiles or the command-line options.
   four bindings each from any keys and devices, kept in `<executable>_controls.ini` for both
   modes. CONTROLS also has the wheel's force feedback strength, device and direction (with a
   detection), a test, the wheel's range and dead zone.
+- Xtrial Racing (ver JAB), in progress: it boots, runs its attract mode and starts a race in the
+  classic mode, with the first-run calibration (steering, K-type motor, pedals, handbrake) and
+  NETWORK ID 1 (the dump's cabinet was P2). Its code lives in the RAM mirror at `0x01000000`
+  (profile field `kernel`). Enhanced mode: menus in the game's HUD font (at the lower right, over
+  the attract mode), free play, OPTIONS (course difficulty, language: English or Italian, sound),
+  pause, widescreen, resolution; no frames in between, so FRAME RATE is not offered (the wheels
+  jerked around the trucks at 60/120 FPS). In widescreen the game's soft focus covers the whole
+  picture, not only the 4:3 centre. Its own specialised rasterizers (software renderer): about
+  twice as fast on one thread, frames identical.
+  COLOR SELECT and RACE SELECT step with ← → in the enhanced mode, as the course select of the
+  other two games. The game picks these from the wheel position, so with a key the choice
+  sprang back to the centre. In widescreen the margins stay black behind the doors before a
+  game (they showed the game's yellow clear). The first-run calibration sets the attract sound
+  to ALWAYS, as in Thrill Drive 2 (the game's default is one demo in four).
 
 ### Changed
 
 - The keyboard is read through the bindings each frame instead of key events; the default keys
   are the same.
+- Thrill Drive 2 JAA starts in English (classic and enhanced): the first-run calibration writes
+  the language, which the game's TEST MODE cannot change. OPTIONS > GAME > LANGUAGE still offers
+  Japanese. An NVRAM saved by an earlier version keeps its language.
+- Recompiler: a branch to itself (`b .`) spends the rest of the time slice at once, the same
+  result as running it pass by pass; `lswi` now counts only the registers it loads, which
+  resolves more switch tables. Thrill Drive 2's and GTI Club 2's other generated code is unchanged.
+
+### Fixed
+
+- GPU renderer: a depth buffer shared by render targets of different widths clipped the wider
+  one. The depth texture now grows to the widest target that uses it. In Xtrial this had cut
+  off the right part of the soft focus, which showed as a dark band at the right of the picture.
+- GPU renderer, frames in between (60/120 FPS): effects built from the picture took the game
+  frame's picture, or pieces of the other buffer. This was found on Xtrial's soft focus: another
+  scene and rectangles over the picture, a grey band at the top. The same check skipped Thrill
+  Drive 2's widescreen motion blur in the frames in between (from the code; not yet checked on
+  TD2).
+- GPU renderer: a render target drawn before the CPU wrote over its memory was later copied over
+  what the CPU wrote. In Xtrial the soft focus of the attract mode ended up on a truck's
+  texture (the camouflage truck, in the race and in the results).
 
 ## [0.22.0] - 2026-11-24
 

@@ -102,7 +102,10 @@ def writes_gpr(i, reg):
         return i.ra == reg
     if n in ('lmw',):
         return reg >= i.rd
-    if n in ('lswi', 'lswx'):
+    if n == 'lswi':                # NB bytes (field rB, 0 = 32) into rD, rD+1, ... (wrapping at r31)
+        nb = i.rb or 32
+        return (reg - i.rd) % 32 < (nb + 3) // 4
+    if n == 'lswx':
         return True
     if n.startswith(('lf', 'stf')):
         return n.endswith(('u', 'ux')) and i.ra == reg

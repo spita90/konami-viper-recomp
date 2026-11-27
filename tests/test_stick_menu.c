@@ -10,6 +10,7 @@ uint8_t *g_ram;
 void voodoo_set_scale(int n) {(void)n;}
 void voodoo_set_filtering(int n) {(void)n;}
 void voodoo_set_wide(int n) {(void)n;}
+void voodoo_add_black_fill(unsigned rgb) { (void)rgb; }
 void rt_log(const char *s,...) {(void)s;}
 uint8_t *hw_nvram(void) { static uint8_t nv[8192]; return nv; }
 uint64_t rt_now(void) {return 0;}

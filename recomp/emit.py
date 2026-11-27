@@ -191,6 +191,11 @@ class Emitter:
             else:
                 self.call(i.target, i.addr + 4)
             return
+        if i.target == i.addr:
+            # "b ." (an idle task waiting for an interrupt; Xtrial's kernel spends ~75% of the
+            # time there): each pass costs 1 and checks the budget, so the passes end with the
+            # budget at exactly 0; spend it at once, same state and cycle as passing one by one
+            self.w("if (c->budget > 0) c->budget = 0;")
         self.w(self.jump(i.addr, i.target))
 
     def i_bc(self, i):

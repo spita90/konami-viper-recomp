@@ -668,7 +668,10 @@ static void rtc_tick(void *arg) {
 }
 
 static void rtc_init(void) {
-    time_t t = time(NULL);
+    /* RT_RTC_TIME=<Unix seconds>: a fixed start, for runs that must repeat frame by frame
+     * (Xtrial seeds its attract mode's choices from the clock) */
+    const char *fixed = getenv("RT_RTC_TIME");
+    time_t t = fixed ? (time_t)strtoll(fixed, NULL, 10) : time(NULL);
     struct tm tm;
     localtime_r(&t, &tm);
     rtc.control = 0;

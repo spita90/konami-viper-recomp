@@ -497,6 +497,9 @@ public:
 	// recomp: widescreen, a margin of M native pixels left and right of the displayed buffers
 	// (the game draws at x from -M to width + M); applied at the next buffer swap
 	void set_wide_margin(int m) { m_wide_pending = m < 0 ? 0 : m > 512 ? 512 : m; }
+	// recomp: widescreen, a full-picture fast fill of this colour (RGB) fills black (the game
+	// covers the 4:3 picture after it, so the colour only showed in the margins)
+	void add_black_fill(u32 rgb) { if (m_nblack_fills < 4) m_black_fills[m_nblack_fills++] = rgb & 0xffffff; }
 	int render_scale() const { return m_hires_scale; }
 	int wide_margin() const { return m_wide; }
 	bool hires_frame(u32 const *&pix, int &w, int &h) const
@@ -697,6 +700,7 @@ protected:
 	s32 hires_native_pixels(s32 pixels) const;
 	int m_hires_scale = 1, m_hires_pending = 1;
 	int m_wide = 0, m_wide_pending = 0;                         // widescreen margin (native pixels)
+	u32 m_black_fills[4] = {}; int m_nblack_fills = 0;          // widescreen: fills drawn black (add_black_fill)
 	s32 m_display_w = 512;                                      // native width of the displayed picture
 	std::unordered_map<u32, std::vector<u16>> m_hires;
 	std::set<u32> m_hires_displayed;
@@ -709,6 +713,24 @@ protected:
 	std::vector<u16> m_blur_frame;                              // the last copied frame, scaled target layout
 	std::unordered_map<u32, blur_tex> m_blur_tex;               // textures copied from a displayed buffer
 	bool blur_quad(voodoo::poly_data const &poly, voodoo::voodoo_renderer::vertex_t const *vert, u16 *target);
+	// recomp: Xtrial Racing's soft focus in widescreen (soft_quad, soft_margins): the frame copied
+	// in pieces (as above), each shrunk into a tile of an off-screen target, which is drawn back
+	// over the 4:3 picture; the margins get the same chain, the edge tiles' mapping extended
+	struct soft_piece { float x0, x1, y0, y1; double pa, pb, qa, qb; };  // frame col = pa + pb * j, row = qa + qb * k
+	struct soft_target { unsigned long long swap = 0; std::vector<soft_piece> tiles; };
+	struct soft_map { float qxa, qxb, qya, qyb, pla, plb, pra, prb, qa, qb; };  // one quad's chain (soft_quad)
+	std::unordered_map<u32, soft_target> m_soft_targets;        // off-screen targets built from frame copies
+	unsigned long long m_blur_frame_swap = 0;                   // when the frame was last copied
+	unsigned long long m_soft_swap = 0;                         // the last soft quad drawn: frame, s step
+	s64 m_soft_ds = 0;
+	bool note_offscreen(u16 const *native, u32 &off);          // an off-screen target (not displayed)?
+	void soft_tile(voodoo::poly_data const &poly, voodoo::voodoo_renderer::vertex_t const *vert, u32 dest);
+	bool soft_quad(voodoo::poly_data const &poly, voodoo::voodoo_renderer::vertex_t const *vert, soft_map &map);
+	void soft_margins(u16 *target, soft_map const &map);
+	void gpu_soft_margins(voodoo::poly_data const &poly, soft_map const &map);
+	bool gpu_frame_copy(u32 tex, s32 &coloffs, std::vector<s16> const *&srcrow);
+	bool gpu_target_here(u32 key) const;
+	u64 gpu_frame_id() const;
 	// recomp: GPU renderer
 	gpu_state *m_gpu = nullptr;
 	std::vector<u8> m_sandbox_state;

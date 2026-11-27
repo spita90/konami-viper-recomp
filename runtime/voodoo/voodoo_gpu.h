@@ -41,7 +41,8 @@ enum : uint32_t
 {
 	TF_STRETCH = 1,                 // widescreen: a fade drawn over the 4:3 width, stretched to the margins
 	TF_FILL = 2,                    // fast fill (the clip rectangle, colour1 and zaColor)
-	TF_BLUR = 4                     // widescreen motion blur: the last snapshot, same place (blur_quad)
+	TF_BLUR = 4,                    // widescreen motion blur: the last snapshot, same place (blur_quad)
+	TF_SOFT = 8                     // widescreen soft focus: the chain of soft_margins over the snapshot, its map (floats) from T_DX
 };
 
 // state record (u32 words)

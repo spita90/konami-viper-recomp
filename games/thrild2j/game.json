@@ -2,7 +2,10 @@
   "inherits": "thrild2",
   "nvram_options": {
     "volume": {
-      "factory": [20, 20]
+      "factory": [
+        20,
+        20
+      ]
     }
   },
   "network": {
@@ -45,10 +48,11 @@
     "script": "12:3=fd,12.5:3=ff,20.00:4=fe,20.30:4=ff,20.80:4=fe,21.10:4=ff,21.60:4=fe,21.90:4=ff,22.40:4=fe,22.70:4=ff,23.20:4=fe,23.50:4=ff,24.00:4=fe,24.30:4=ff,24.80:4=fe,25.10:4=ff,25.60:4=fe,25.90:4=ff,26.40:4=fe,26.70:4=ff,27.70:3=ef,28.00:3=ff,32:3=ef,32.3:3=ff,35:3=ef,35.3:3=ff,36:10=ff38,38:3=ef,38.3:3=ff,39:10=00c8,41:3=ef,41.3:3=ff,42:10=0,95:3=ef,95.3:3=ff,97:4=fe,97.3:4=ff,98.5:3=ef,98.8:3=ff,102:11=00c8,104:3=ef,104.3:3=ff,105:11=ff38,109:3=ef,109.3:3=ff,111:4=fe,111.3:4=ff,112.5:3=ef,112.8:3=ff,116:12=00c8,118:3=ef,118.3:3=ff,119:12=ff38,123:3=ef,123.3:3=ff,125:4=fe,125.3:4=ff,126.5:3=ef,126.8:3=ff,130:13=00c8,132:3=ef,132.3:3=ff,133:13=ff38,137:3=ef,137.3:3=ff,139:4=fe,139.3:4=ff,140.5:4=fe,140.8:4=ff,142:3=ef,142.3:3=ff",
     "seconds": 146,
     "nvram_set": {
+      "0x88": "0x57",
       "0x89": "0x00",
       "0x94": null
     },
-    "nvram_note": "written after the calibration: CURRENCY DISPLAY = JAPANESE YEN (the starting NVRAM has U.S. DOLLAR, and TEST MODE cannot change it). 0x89: 0 yen, 1 U.S. dollar, 2 U.K. pound, 3 euro, 4 lire, 5 H.K. dollar. 0x94 (attract sound) is not written: the starting NVRAM already has ALL THE TIME (0x94)"
+    "nvram_note": "written after the calibration: LANGUAGE ENGLISH (0x88 bits 6-7 = 1; the starting NVRAM has JAPANESE, 0x17, and TEST MODE cannot change it; the rest of the byte as in the dump), CURRENCY DISPLAY = JAPANESE YEN (the starting NVRAM has U.S. DOLLAR, and TEST MODE cannot change it). 0x89: 0 yen, 1 U.S. dollar, 2 U.K. pound, 3 euro, 4 lire, 5 H.K. dollar. 0x94 (attract sound) is not written: the starting NVRAM already has ALL THE TIME (0x94)"
   },
   "notes": [
     "Japanese version.",
@@ -228,7 +232,10 @@
       "player": "0xdd83c",
       "time_left": "0x77e4d0",
       "cars": "0x741150",
-      "cpu_path": ["0x77d820", "0x20c"]
+      "cpu_path": [
+        "0x77d820",
+        "0x20c"
+      ]
     }
   }
 }
