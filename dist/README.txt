@@ -36,6 +36,9 @@ the games: the first time it takes about a minute, then the games start at once.
 
    Controls, options and multiplayer: see the README on the project's page.
 
+   Windows, a Logitech G920 or G923 for Xbox: install Logitech G HUB, then plug the wheel in
+   again. Without it the wheel stays in Xbox mode and Windows sees it as a gamepad.
+
    Linux, a Logitech wheel without force feedback (TEST FFB says NO HID PERMISSION): the games
    then drive its motor themselves, and need its /dev/hidraw node, which most distributions give
    to root only. Once, in this folder:

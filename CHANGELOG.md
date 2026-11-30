@@ -99,6 +99,12 @@ version can change the build, the profiles or the command-line options.
 - GPU renderer: a render target drawn before the CPU wrote over its memory was later copied over
   what the CPU wrote. In Xtrial the soft focus of the attract mode ended up on a truck's
   texture (the camouflage truck, in the race and in the results).
+- Windows, `viper-setup`: the build failed at random, a different "access denied" or "unable to
+  rename temporary file" each time (the antivirus holding the files just made), and went through
+  only after several runs. Such a failure is now tried again by itself, a few times; any other
+  stops the setup as before.
+- `viper-setup` started with a double-click: an error is shown before "Press Enter to close this
+  window", not after it, when the window was already closing.
 
 ## [0.22.0] - 2026-11-24
 

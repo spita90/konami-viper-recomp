@@ -189,15 +189,22 @@ The ports use every USB game device that is attached: a wheel base, pedals, a sh
 handbrake, a button box, an arcade encoder. On Windows through DirectInput; on macOS and Linux
 through SDL. Gamepads keep the layout above (and their rumble).
 
-- **A wheel works when it is plugged in** (macOS and Linux): its first axis steers, with full
+- **A wheel works when it is plugged in**: its first axis steers, with full
   lock at 30% of its turn (about 270 degrees in all on a 900 degree wheel, as on a cabinet;
   STEERING RANGE changes it), its pedals are the accelerator, the brake and, the clutch, the
   handbrake; its D-pad moves through the menus and the selections; a Logitech wheel's paddles
   shift up (right) and down (left), and the Logitech H shifter's gears are GEAR 1 to 6; on a
   G920 or a G923 for Xbox, A is START and confirms in the menus, B goes back, the menu button
   pauses. Each of
-  these is set only while the action has nothing but keys, so what you bind yourself stays. On
-  Windows, bind them in INPUT MAPPING.
+  these is set only while the action has nothing but keys, so what you bind yourself stays.
+- **Tested with a Logitech G920** on Windows, macOS and Linux: steering, pedals, paddles,
+  buttons and force feedback.
+  - Windows: the G920 and the G923 for Xbox start in Xbox mode, where Windows sees them as a
+    gamepad (USB id `046D:C261` for the G920). Logitech G HUB switches them to wheel mode
+    (`046D:C262`): install it, then plug the wheel in again. In `joy.cpl` the wheel then shows
+    as "Logitech G HUB G920 Driving Force Racing Wheel USB".
+  - Linux: the kernel's driver gives the force feedback; where it does not start (the G920 on
+    kernel 7.3), `70-viper-wheels.rules` is needed (below, under force feedback).
 - **An H shifter** (GEAR 1-6): the cabinets have a sequential lever, so the port shifts up or
   down for you until the game is in the gear you put the lever in (GTI Club 2 and Thrill Drive 2
   with the manual gearbox, five gears: sixth is fifth, there is no reverse). In neutral nothing

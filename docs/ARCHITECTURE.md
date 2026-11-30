@@ -2211,6 +2211,15 @@ Open:
   executable needs only system DLLs (the Universal CRT, Winsock, IP Helper: Windows 10 or later);
   pthreads and the C++ library are linked in. It is a console program: the log shows in the
   console and can be redirected.
+- `viper-setup` on Windows: the antivirus holds each file just made for a moment, so zig's
+  renames in its cache, the removal of an old build folder or the copy of `SDL2.dll` failed now
+  and then with access denied, each run on another file. `run()` tries a zig command again (up to
+  3 times, 0.5 s and 1 s apart) when its output says access denied, permission denied or "unable
+  to rename temporary"; `retry()` does the same for the Python steps that raise `PermissionError`
+  (staging the files, removing `work/`, `generated/` and `build/`, extract, recomp, the DLL's
+  copy). Any other failure stops at once, so the retries cost nothing when the build works. The
+  errors are printed before the double-click window's "Press Enter" (they used to come after it,
+  from Python's exit).
 - A `make WIN=1` cross-build from macOS with mingw-w64 came first (0.10.0, tested in link play
   on one Windows PC); the package replaced it.
 - Code changes, all under `#ifdef _WIN32`:
