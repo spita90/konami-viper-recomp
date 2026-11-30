@@ -558,7 +558,8 @@ The modules use the PowerOpen/AIX ABI: function pointers are descriptors `{code,
   MAPPING (`k_bind_act` in `enhanced.c`) lists only the driving actions and the pause: START,
   COIN, TEST, SERVICE and the menus' moves keep their defaults and the file's lines, and are
   not shown.
-  - **A wheel plugged in is bound by itself** (macOS, Linux: the devices SDL calls wheels), each
+  - **A wheel plugged in is bound by itself** (the devices SDL calls wheels on macOS and Linux, DirectInput's DI8DEVTYPE_DRIVING on
+    Windows; a G920 is one there only with Logitech G HUB, which takes it out of Xbox mode), each
     action only while it has nothing but keys, and saved: the steering is its first axis, full
     lock at 30% (`WHEEL_DEFAULT_RANGE`: about 270 degrees in all on a 900 degree wheel; at 100%
     a G920 needed half a turn and more each way, and the selections much turning); the pedals

@@ -325,6 +325,7 @@ static BOOL CALLBACK enum_device(const DIDEVICEINSTANCEA *inst, void *ctx) {
     for (size_t e = strlen(d->base); e && (d->base[e - 1] == ' ' || d->base[e - 1] == '\t'); e--) d->base[e - 1] = 0;
     d->vid = LOWORD(inst->guidProduct.Data1);
     d->pid = HIWORD(inst->guidProduct.Data1);
+    d->wheel = GET_DIDEVICE_TYPE(inst->dwDevType) == DI8DEVTYPE_DRIVING;     /* as SDL's WHEEL type */
     for (int s = 0; s < NAX; s++) {
         DIPROPRANGE r;
         memset(&r, 0, sizeof r);
