@@ -7,11 +7,14 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-11-30
+
 ### Added
 
-- Steering wheels on Windows (`runtime/wheel.c`, DirectInput): every USB game device attached
-  is found by itself (wheel bases, pedals, shifters, handbrakes, button boxes) and remembered
-  by its USB ids and name. The games' own force feedback (the cabinet's K-type motor command)
+- Steering wheels on Windows, contributed by @Endprodukt in pull request #29: thank you!
+  Through DirectInput (`runtime/wheel.c`), every USB game device attached is found by itself
+  (wheel bases, pedals, shifters, handbrakes, button boxes) and remembered by its USB ids and
+  name. The games' own force feedback (the cabinet's K-type motor command)
   plays as a constant force on the wheel's motor; a base that is two devices of one name
   (Fanatec) is handled, the motor being looked for among them.
 - Steering wheels on macOS and Linux (`runtime/wheel.c`, SDL): every joystick that is not a
@@ -53,7 +56,8 @@ version can change the build, the profiles or the command-line options.
   book-keeping clock its NVRAM lacks. Enhanced mode: the menus in the game's font (taken from the
   VRAM), free play, OPTIONS (difficulties, violence, speedometer in MPH or KM/H, sound), the
   ranking's name typed on the keyboard, pause,
-  MAIN MENU, widescreen, resolution and frames in between (not yet checked in a window).
+  MAIN MENU, widescreen, resolution and frames in between (widescreen not yet checked in a
+  window).
 - The main menu shows MULTIPLAYER only for the games with link play (Thrill Drive 2, GTI Club 2).
 - Xtrial Racing (ver JAB), in progress: it boots, runs its attract mode and starts a race in the
   classic mode, with the first-run calibration (steering, K-type motor, pedals, handbrake) and
@@ -864,7 +868,8 @@ their builds set.
   (ver EBB) is playable at 30 fps with sound, and steering and pedals are calibrated
   automatically.
 
-[Unreleased]: https://github.com/spita90/konami-viper-recomp/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/spita90/konami-viper-recomp/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/spita90/konami-viper-recomp/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/spita90/konami-viper-recomp/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/spita90/konami-viper-recomp/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/spita90/konami-viper-recomp/compare/v0.19.0...v0.20.0
