@@ -36,6 +36,16 @@ the games: the first time it takes about a minute, then the games start at once.
 
    Controls, options and multiplayer: see the README on the project's page.
 
+   Linux, a Logitech wheel without force feedback (TEST FFB says NO HID PERMISSION): the games
+   then drive its motor themselves, and need its /dev/hidraw node, which most distributions give
+   to root only. Once, in this folder:
+
+     sudo cp 70-viper-wheels.rules /etc/udev/rules.d/
+     sudo udevadm control --reload && sudo udevadm trigger
+
+   then unplug the wheel and plug it in again. On kernel 7.3 the G920 and the G923 for Xbox
+   need it: the kernel's force feedback for them does not start there.
+
 After an update of this download, or on another computer, run the setup again: it rebuilds the
 games.
 

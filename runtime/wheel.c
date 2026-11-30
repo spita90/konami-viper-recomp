@@ -34,6 +34,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __linux__
+#include <errno.h>
+#include <unistd.h>
+#endif
 
 #define NAX 10
 #define NBTN 128
@@ -838,7 +842,21 @@ static int hid_begin(int di, char *err, size_t n) {
         if (e->usage_page == 0xff43) copy(path, sizeof path, e->path);
     if (!path[0] && list) copy(path, sizeof path, list->path);
     SDL_hid_free_enumeration(list);
-    if (!path[0] || !(g_hid.h = SDL_hid_open_path(path, 0))) { snprintf(err, n, "NO HID ACCESS"); return 0; }
+    if (!path[0] || !(g_hid.h = SDL_hid_open_path(path, 0))) {
+#ifdef __linux__
+        /* hidraw is root's on most distributions: dist/70-viper-wheels.rules gives it to the user */
+        if (!strncmp(path, "/dev/hidraw", 11) && access(path, R_OK | W_OK) && errno == EACCES) {
+            static int told;
+            if (!told++)
+                rt_log("wheel: no permission on %s, the motor of %s: install 70-viper-wheels.rules "
+                       "(README.txt, next to viper-setup)\n", path, d->id);
+            snprintf(err, n, "NO HID PERMISSION");
+            return 0;
+        }
+#endif
+        snprintf(err, n, "NO HID ACCESS");
+        return 0;
+    }
     /* HID++: the root feature (index 0, function 0) gives the force feedback feature's index */
     unsigned char want[2] = { 0x81, 0x23 }, a[16];
     if (hidpp_call(0x00, 0x01, want, 2, a, 1) == 1 && a[0]) {

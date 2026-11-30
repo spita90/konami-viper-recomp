@@ -245,6 +245,14 @@ through SDL. Gamepads keep the layout above (and their rumble).
     force feedback driver for wheels, so the ports speak the wheel's own protocol: the Logitech
     wheels for now (G920 and G923 Xbox, checked on a G920; G25, G27, G29, Driving Force GT and
     older, not checked yet). Other makes steer and brake on macOS, without force feedback.
+  - On Linux the ports speak that protocol too when the kernel's driver gives no force feedback.
+    On kernel 7.3 the G920's and the G923 for Xbox's does not start (`Unable to initialize force
+    feedback support, errno -110` in `dmesg`: a regression of 7.3, 7.2 is fine). The protocol
+    goes through the wheel's `/dev/hidraw` node, which most distributions give to root only:
+    TEST FFB then says NO HID PERMISSION. The Linux package holds `70-viper-wheels.rules`
+    (`dist/` in the repository), which gives the node to the user at the computer:
+    `sudo cp 70-viper-wheels.rules /etc/udev/rules.d/`, then
+    `sudo udevadm control --reload && sudo udevadm trigger`, and plug the wheel in again.
 - WHEEL RANGE is the part of the axis that is full lock, in percent (lower it on a 900 degree
   wheel, or set the rotation in the wheel's own software: the cabinets turn about 270
   degrees); WHEEL DEAD ZONE a dead zone around the centre.
