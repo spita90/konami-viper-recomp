@@ -628,16 +628,6 @@ void voodoo_1_device::gpu_drawn(s32 x0, s32 y0, s32 x1, s32 y1)
 	}
 }
 
-// the written pages of [lo, hi) are the GPU's now: never uploaded over it
-void voodoo_1_device::gpu_clean(u32 lo, u32 hi)
-{
-	auto &g = *m_gpu;
-	if (hi <= lo)
-		return;
-	for (u32 p = lo >> vgpu::PAGE_SHIFT; p <= ((hi - 1) >> vgpu::PAGE_SHIFT) && p < g.npages; p++)
-		g.dirty[p >> 6] &= ~(u64(1) << (p & 63));
-}
-
 void voodoo_1_device::gpu_copy(u32 const *w)
 {
 	auto &g = *m_gpu;
@@ -719,8 +709,12 @@ void voodoo_1_device::gpu_resolve(u32 lo, u32 hi)
 		s32 const x0 = t.x0 & ~1, x1 = std::min((t.x1 + 1) & ~1, s32(t.rowpixels));   // whole words
 		u32 const w[vgpu::COPY_WORDS] = { it.first, t.rowpixels, base, stride, u32(x0), u32(t.y0), 1,
 			base, stride, u32(x0), u32(t.y0), u32(x1 - x0), u32(t.y1 - t.y0) };
+		// the pages the CPU wrote there go first, the target over them: only the target's rectangle
+		// is the GPU's, and since a CPU write resolves the targets (gpu_mark_pages) those pages
+		// can hold a texture beside it, written before (cleaning them lost it: TD2's street
+		// lights' halos black)
+		gpu_upload(a, b);
 		gpu_copy(w);
-		gpu_clean(a, b);
 		t.dirty = false;
 		g.targets_dirty--;
 	}
@@ -776,8 +770,10 @@ bool voodoo_1_device::gpu_blit(u32 srcbase, u32 srcstride, s32 sx, s32 sy, u32 d
 		}
 		u32 const words[vgpu::COPY_WORDS] = { it.first, it.second.rowpixels, srcbase, srcstride, u32(sx), u32(sy), 1,
 			dstbase, dststride, u32(x0), u32(y0), u32(w), u32(h) };
+		// the CPU's pages of those rows first, the copy over them (only its rectangle is the
+		// GPU's: a texture beside it, written before, stays), as gpu_resolve
+		gpu_upload(dstbase + u32(y0) * dststride, dstbase + u32(y0 + h) * dststride);
 		gpu_copy(words);
-		gpu_clean(dstbase + u32(y0) * dststride, dstbase + u32(y0 + h) * dststride);
 		return true;
 	}
 	return false;

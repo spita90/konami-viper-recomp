@@ -7,9 +7,11 @@
 /* the port's actions: what the games read (steering, pedals, handbrake, shifter, START, COIN, TEST,
  * SERVICE) and the port's own (pause, the enhanced mode's menus) */
 enum { ACT_STEER, ACT_STEER_LEFT, ACT_STEER_RIGHT, ACT_GAS, ACT_BRAKE, ACT_HANDBRAKE, ACT_SHIFT_UP, ACT_SHIFT_DOWN,
-       ACT_START, ACT_COIN, ACT_TEST, ACT_SERVICE, ACT_PAUSE, ACT_MENU_UP, ACT_MENU_DOWN, ACT_MENU_LEFT,
+       ACT_START, ACT_COIN, ACT_TEST, ACT_SERVICE, ACT_GEAR_1, ACT_GEAR_2, ACT_GEAR_3, ACT_GEAR_4, ACT_GEAR_5,
+       ACT_GEAR_6, ACT_PAUSE, ACT_MENU_UP, ACT_MENU_DOWN, ACT_MENU_LEFT,
        ACT_MENU_RIGHT, ACT_MENU_OK, ACT_MENU_BACK, ACT_COUNT };
 #define WHEEL_MAX_BINDS 4           /* bindings per action */
+#define WHEEL_GEARS 6               /* the H shifter's gears (ACT_GEAR_1..), turned into SHIFT UP / DOWN */
 
 void wheel_init(const char *settings_path);     /* the bindings' file, next to the port settings */
 void wheel_start(void *sdl_window);             /* the devices connected (needs the window) */
@@ -43,6 +45,15 @@ int wheel_range(void);                          /* percent of the axis that is f
 void wheel_set_range(int percent);
 int wheel_deadzone(void);                       /* percent around the centre */
 void wheel_set_deadzone(int percent);
+/* PEDAL CALIBRATION: begin with the pedals at rest, press each all the way, end(1) saves the pedals
+ * pressed (returns how many; one not pressed keeps what it had), end(0) cancels */
+void wheel_pedal_cal_begin(void);
+int wheel_pedal_cal_active(void);
+int wheel_pedal_cal_end(int keep);
+/* pedal 0 accelerator, 1 brake, 2 handbrake: 0 if it has no axis; *now and *far from rest, in
+ * parts of the whole axis (0..1) */
+int wheel_pedal_cal_state(int pedal, double *now, double *far);
+int wheel_pedal_cal_min(void);                  /* the travel a pedal needs to be taken, percent of the axis */
 
 /* the bindings, for the menu */
 const char *wheel_action_name(int action, int lang);

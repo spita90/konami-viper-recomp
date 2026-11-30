@@ -28,6 +28,23 @@ int enh_quit_requested(void) { return 0; }
 int enh_restart_requested(void) { return 0; }
 void enh_draw_overlay(uint32_t *f, int w, int h) { (void)f; (void)w; (void)h; }
 uint64_t voodoo_get_frame(uint32_t *f, int n, int *w, int *h) { (void)f; (void)n; *w=*h=0; return 0; }
+/* the game's gear (modes.c): -1 out of a race; the test plays a sequential gearbox */
+static int sim_gear = -1, sim_takes = 1;
+int modes_player_gear(int *gears) { *gears = 5; return sim_gear; }
+
+/* runs the H shifter for ms milliseconds, the game taking each new press of SHIFT UP / DOWN;
+ * returns the presses made */
+static int run_shifter(Uint32 *t, int ms) {
+    int presses = 0, up = 0, down = 0;
+    for (int i = 0; i < ms; i += 10, *t += 10) {
+        gear_shifter(*t);
+        int u = (ctl.shift_up & SRC_GEAR) != 0, d = (ctl.shift_down & SRC_GEAR) != 0;
+        if (u && !up) { presses++; if (sim_takes && sim_gear < 5) sim_gear++; }
+        if (d && !down) { presses++; if (sim_takes && sim_gear > 1) sim_gear--; }
+        up = u; down = d;
+    }
+    return presses;
+}
 
 static void axis(SDL_GameControllerAxis a, Sint16 value) {
     assert(SDL_JoystickSetVirtualAxis(SDL_GameControllerGetJoystick(g_pad), a, value) == 0);
@@ -148,6 +165,24 @@ int main(void) {
     assert(g_analog[0] == 0);
     close_pad();
     assert(SDL_JoystickDetachVirtual(index) == 0);
+
+    /* the H shifter: out of a race nothing; in a race, presses until the game's gear is the one
+     * selected (6 is the game's last, 5); neutral nothing; a game that does not take them, three */
+    Uint32 t = 100000;
+    g_test_value[ACT_GEAR_3] = 1;
+    assert(run_shifter(&t, 2000) == 0);
+    sim_gear = 1;
+    assert(run_shifter(&t, 2000) == 2 && sim_gear == 3);
+    g_test_value[ACT_GEAR_3] = 0; g_test_value[ACT_GEAR_6] = 1;
+    assert(run_shifter(&t, 2000) == 2 && sim_gear == 5);
+    g_test_value[ACT_GEAR_6] = 0; g_test_value[ACT_GEAR_1] = 1;
+    assert(run_shifter(&t, 2000) == 4 && sim_gear == 1);
+    g_test_value[ACT_GEAR_1] = 0;
+    assert(run_shifter(&t, 2000) == 0 && sim_gear == 1);
+    sim_takes = 0; g_test_value[ACT_GEAR_4] = 1;
+    assert(run_shifter(&t, 3000) == 3 && sim_gear == 1);
+    assert(!(ctl.shift_up & SRC_GEAR) && !(ctl.shift_down & SRC_GEAR));
+    g_test_value[ACT_GEAR_4] = 0;
     SDL_Quit();
     puts("frontend virtual-controller tests: passed");
 }

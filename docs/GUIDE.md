@@ -193,12 +193,21 @@ through SDL. Gamepads keep the layout above (and their rumble).
   lock at 30% of its turn (about 270 degrees in all on a 900 degree wheel, as on a cabinet;
   STEERING RANGE changes it), its pedals are the accelerator, the brake and, the clutch, the
   handbrake; its D-pad moves through the menus and the selections; a Logitech wheel's paddles
-  shift up (right) and down (left). Each of these is set only while the action has nothing but
-  keys, so what you bind yourself stays. On Windows, bind them in INPUT MAPPING.
+  shift up (right) and down (left), and the Logitech H shifter's gears are GEAR 1 to 6; on a
+  G920 or a G923 for Xbox, A is START and confirms in the menus, B goes back, the menu button
+  pauses. Each of
+  these is set only while the action has nothing but keys, so what you bind yourself stays. On
+  Windows, bind them in INPUT MAPPING.
+- **An H shifter** (GEAR 1-6): the cabinets have a sequential lever, so the port shifts up or
+  down for you until the game is in the gear you put the lever in (GTI Club 2 and Thrill Drive 2
+  with the manual gearbox, five gears: sixth is fifth, there is no reverse). In neutral nothing
+  happens. In Thrill Drive 2 the manual gearbox is chosen by holding SHIFT UP (a paddle) when
+  you confirm the car. Xtrial's lever leans the truck, so the shifter does nothing there.
 
-- **INPUT MAPPING** (OPTIONS → CONTROLS, or the pause menu's CONTROLS) lists every action: the
-  steering axis, steer left and right, accelerator, brake, handbrake, shift up and down, START
-  (also the view), COIN, TEST, SERVICE, pause and the menus' six moves. Enter on an action waits
+- **INPUT MAPPING** (OPTIONS → CONTROLS, or the pause menu's CONTROLS) lists the driving
+  actions: the steering axis, steer left and right, accelerator, brake, handbrake, shift up and
+  down, GEAR 1 to 6, and the pause. START, COIN, TEST, SERVICE and the menus keep the keys of
+  the table above (and A, B and the D-pad on a G920 or G923 for Xbox). Enter on an action waits
   ten seconds for a key, a button, a hat direction or an axis and adds it; Left removes the last
   one; Esc cancels. Each action takes up to four bindings, from any devices: the keyboard and a
   wheel together, two shifters, and so on. RESET TO DEFAULTS brings back the keys of the table
@@ -220,9 +229,11 @@ through SDL. Gamepads keep the layout above (and their rumble).
 - **Force feedback** is the game's own. The games drive the cabinet's steering motor (on or
   off, left or right, a torque of 0 to 15), and that command becomes a constant force on the
   wheel's motor: the centring, the kerbs and the crashes come from the game. It plays in a
-  race and stops in the menus, in the pause and when the window loses the focus.
+  race and stops in the menus, in the pause and when the window loses the focus. The cabinet's
+  spring is there too, always: the wheel comes back to the centre also when the game's motor is
+  off (the car in the air), with the same strength setting.
   - WHEEL FORCE FEEDBACK is its strength in percent: 100 is the cabinet motor's torque as it
-    is, 0 turns it off, up to 200.
+    is, 0 turns it off, up to 200. It starts at 60: the full torque felt too strong on a G920.
   - FFB DEVICE is AUTO (the steering device and those of the same name, else the first device
     with a motor) or one device.
   - FFB DIRECTION: if the wheel pulls away from the centre instead of towards it, switch it to
@@ -237,6 +248,11 @@ through SDL. Gamepads keep the layout above (and their rumble).
 - WHEEL RANGE is the part of the axis that is full lock, in percent (lower it on a 900 degree
   wheel, or set the rotation in the wheel's own software: the cabinets turn about 270
   degrees); WHEEL DEAD ZONE a dead zone around the centre.
+- PEDAL CALIBRATION, for pedals that do not reach the end of their axis (a brake stopped by a
+  rubber bumper). Feet off the pedals and OK; then press each pedal
+  once, as far as in your hardest braking, and let it go: its bar shows where it went, and its
+  name turns green when it is taken. OK saves, BACK cancels. A pedal not pressed keeps what it
+  had; the brake is then full at 80% of the travel taken.
 - A device with bindings is no longer used as a gamepad too. Linux and macOS have no device
   backend yet: there the keyboard bindings of the file work, wheels do not.
 

@@ -127,7 +127,7 @@ The files are checked by their SHA1 before the build; the list is in the
 | Quit                                                   | Esc (enhanced: Esc in the main menu, or QUIT) | Guide, as Esc        |
 
 Steering wheels, pedals, shifters and any other USB game device work too, with the games' own
-force feedback on the wheel and every action free to bind (OPTIONS → CONTROLS → INPUT MAPPING); on
+force feedback on the wheel and the driving controls free to bind (OPTIONS → CONTROLS → INPUT MAPPING); on
 macOS and Linux a wheel works as soon as it is plugged in. On macOS the force feedback covers the
 Logitech wheels for now: see the [guide](docs/GUIDE.md#steering-wheels-and-force-feedback).
 

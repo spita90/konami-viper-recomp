@@ -751,7 +751,6 @@ protected:
 	s32 gpu_blur_quad(voodoo::poly_data const &poly, voodoo::voodoo_renderer::vertex_t const *vert);
 	void gpu_resolve(u32 lo, u32 hi);
 	void gpu_copy(u32 const *words);
-	void gpu_clean(u32 lo, u32 hi);
 	u32 m_fbmask;                            // mask to apply to pointers
 	std::unique_ptr<u8[]> m_memory;          // allocated framebuffer/texture memory
 	std::unique_ptr<voodoo::shared_tables> m_shared; // shared tables

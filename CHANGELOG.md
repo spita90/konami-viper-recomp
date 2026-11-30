@@ -23,7 +23,21 @@ version can change the build, the profiles or the command-line options.
   degree wheel), the pedals (accelerator, brake, the clutch as the handbrake), the D-pad on the
   menus and the selections, and a Logitech wheel's paddles as the shifts, each bound by itself
   while it has nothing but keys.
-- INPUT MAPPING (OPTIONS → CONTROLS and the pause menu): every action can be bound, with up to
+- WHEEL FORCE FEEDBACK starts at 60% (the cabinet motor's full torque felt too strong).
+- G920 and G923 for Xbox: A is START and the menus' OK, B the menus' back, the menu button the
+  pause. A button held in a menu stays released for the game until let go, as the keys.
+- A brake pedal brakes fully at 80% of its travel: the wheels' brake pedals are stiff.
+- PEDAL CALIBRATION in CONTROLS: each pedal pressed all the way once is full from there, for
+  pedals that do not reach the end of their axis.
+- The wheel's force feedback has the cabinet's centring spring: the wheel comes back to the
+  centre also when the game's motor is off (the car in the air).
+- With a steering wheel the course and transmission selects follow its position, as on the
+  cabinet; the keys and the pads still step through them.
+- H shifters (GEAR 1-6 in INPUT MAPPING): the port presses SHIFT UP or DOWN until the game's
+  gear, read from the player's car, is the one selected (GTI Club 2 and Thrill Drive 2, manual
+  gearbox, five gears). The Logitech shifter on a Logitech wheel is bound by itself.
+- INPUT MAPPING (OPTIONS → CONTROLS and the pause menu): the driving actions and the pause can be
+  bound (START, COIN, TEST, SERVICE and the menus keep their keys), with up to
   four bindings each from any keys and devices, kept in `<executable>_controls.ini` for both
   modes. CONTROLS also has the wheel's force feedback strength, device and direction (with a
   detection), a test, the wheel's range and dead zone.
@@ -55,6 +69,9 @@ version can change the build, the profiles or the command-line options.
 
 ### Fixed
 
+- Frames in between (60/120 FPS): GTI Club 2's traffic jumped when it changed its level of
+  detail (a car coming closer swaps its wheels and parts for other models); the new models are
+  now paired with the old ones by where they are, and move with the rest of the car.
 - Force feedback direction detection: it pushed one way only, so after a few runs the wheel was
   at its end and "did not move"; it now pushes both ways and ends where it started.
 - GPU renderer: a depth buffer shared by render targets of different widths clipped the wider

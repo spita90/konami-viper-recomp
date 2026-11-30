@@ -31,6 +31,7 @@ static int send_controller_rumble(SDL_GameController *pad, Uint16 low, Uint16 hi
 #endif
 #include "controller_rumble.h"
 #include "wheel.h"
+#include "modes.h"
 #include "window_state.h"
 #ifdef VIPER_MOBILE
 #include "touch.h"
@@ -197,7 +198,7 @@ void rt_pace_vblank(void) {
 /* ------------------------------------------------------------------ input */
 /* each digital control may be held by several keys and buttons: one bit per source, so
  * releasing one of them does not release the others */
-enum { SRC_KEY = 1, SRC_KEY2 = 2, SRC_PAD = 4, SRC_TOUCH = 8 };
+enum { SRC_KEY = 1, SRC_KEY2 = 2, SRC_PAD = 4, SRC_TOUCH = 8, SRC_GEAR = 16 };
 typedef struct {
     int steer_left, steer_right, gas, brake, handbrake;
     double steer;                   /* -1..1 (keyboard, ramped) */
@@ -346,6 +347,34 @@ static void update_rumble(int active) {
     }
 }
 
+/* an H shifter (the GEAR 1-6 bindings): the games have a sequential lever, so SHIFT UP or SHIFT
+ * DOWN is pressed, one press at a time, until the gear the game has asked for (modes_player_gear,
+ * read from the player's car in a race) is the one selected, or the game's last. In neutral, out
+ * of a race, or in a game whose gear is not known, nothing is pressed; after three presses the
+ * game did not take (an automatic gearbox), it waits for another gear to be selected */
+#define GEAR_PRESS_MS 80        /* a press, then as long released: the games read the lever once a frame */
+static void gear_shifter(Uint32 now) {
+    static int phase, dir, tries, last_want, at_press;
+    static Uint32 until;
+    int want = 0, gears;
+    for (int k = 0; k < WHEEL_GEARS; k++)
+        if (wheel_down(ACT_GEAR_1 + k)) want = k + 1;
+    int gear = modes_player_gear(&gears);
+    if (want != last_want) { tries = 0; last_want = want; }
+    if (phase == 1 && (Sint32)(now - until) >= 0) { phase = 2; until = now + GEAR_PRESS_MS; }
+    else if (phase == 2 && (gear != at_press || (Sint32)(now - until) >= 0)) {
+        if (gear == at_press) tries++;
+        else tries = 0;
+        phase = 0;
+    }
+    if (phase == 0 && want && gear > 0 && tries < 3) {
+        int target = want < gears ? want : gears;
+        if (target != gear) { dir = target > gear ? 1 : -1; at_press = gear; phase = 1; until = now + GEAR_PRESS_MS; }
+    }
+    hold(&ctl.shift_up, SRC_GEAR, phase == 1 && dir > 0);
+    hold(&ctl.shift_down, SRC_GEAR, phase == 1 && dir < 0);
+}
+
 static void apply_inputs(double dt) {
     /* Menu confirmation can consume a pedal button's down event. These controls
      * represent held state, so reconcile them with the device every frame. */
@@ -360,6 +389,7 @@ static void apply_inputs(double dt) {
     hold(&ctl.steer_right, SRC_KEY, wheel_down(ACT_STEER_RIGHT));
     hold(&ctl.shift_up, SRC_KEY, wheel_down(ACT_SHIFT_UP));
     hold(&ctl.shift_down, SRC_KEY, wheel_down(ACT_SHIFT_DOWN));
+    gear_shifter(SDL_GetTicks());
     hold(&ctl.coin, SRC_KEY, wheel_down(ACT_COIN));
     hold(&ctl.start, SRC_KEY, wheel_down(ACT_START));
     ctl.test = wheel_down(ACT_TEST);
@@ -375,7 +405,11 @@ static void apply_inputs(double dt) {
 
     /* every steering source ramps towards its target, as a wheel turns: a stick flicked to full
      * lock in one frame flips GTI Club 2's car over */
-    int wsel = enh_wheel_select_active();
+    /* the wheel selects (course, transmission): a steering wheel picks by its position, as on the
+     * cabinet; the keys and the pads step through the choices (enh_wheel_select_pos) */
+    double wheel_pos;
+    int wheel_on = wheel_steer(&wheel_pos) && g_input_focus;
+    int wsel = enh_wheel_select_active() && !wheel_on;
     double target = wsel ? enh_wheel_select_pos() : !!ctl.steer_right - !!ctl.steer_left;
     if (g_pad && g_input_focus && !wsel) {
         double stick = controller_axis(SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_LEFTX),
@@ -392,8 +426,7 @@ static void apply_inputs(double dt) {
     double speed = g_steer_speed * SDL_min(dt, 0.05);
     /* a steering wheel is the position itself: no ramp (a hand cannot flick it as a stick). The
      * keys, the pad and the touch controls still steer when they are used */
-    double wheel_pos;
-    if (wheel_steer(&wheel_pos) && g_input_focus && !wsel && target == 0) ctl.steer = wheel_pos;
+    if (wheel_on && !wsel && target == 0) ctl.steer = wheel_pos;
     else if (ctl.steer < target) ctl.steer = SDL_min(target, ctl.steer + speed);
     else if (ctl.steer > target) ctl.steer = SDL_max(target, ctl.steer - speed);
     double steer = ctl.steer;
@@ -496,7 +529,7 @@ static int name_key(SDL_Keycode k) {
 static void wheel_actions(Uint32 now) {
     static const int map[6][2] = { { ACT_MENU_UP, ENH_UP }, { ACT_MENU_DOWN, ENH_DOWN }, { ACT_MENU_LEFT, ENH_LEFT },
                                    { ACT_MENU_RIGHT, ENH_RIGHT }, { ACT_MENU_OK, ENH_OK }, { ACT_MENU_BACK, ENH_BACK } };
-    static int repeat = -1, zone;
+    static int repeat = -1;
     static Uint32 repeat_at;
     if (wheel_capture_active() >= 0) { repeat = -1; return; }
     if (wheel_pressed(ACT_PAUSE) && g_enhanced) { enh_escape(); return; }
@@ -518,18 +551,7 @@ static void wheel_actions(Uint32 now) {
     if (enh_name_entry_active()) {
         if (wheel_pressed(ACT_MENU_LEFT)) enh_name_step(-1);
         if (wheel_pressed(ACT_MENU_RIGHT)) enh_name_step(1);
-    } else if (enh_wheel_select_active()) {      /* the course select: a step per turn of the wheel */
-        double pos;
-        /* a step each time the wheel is turned past 15% of its lock (about 70 degrees on a 900
-         * degree wheel), and back within 8% before the next one */
-        int z = zone;
-        if (wheel_steer(&pos) && g_input_focus) {
-            if (pos < -0.15) z = -1;
-            else if (pos > 0.15) z = 1;
-            else if (fabs(pos) < 0.08) z = 0;
-        } else z = 0;
-        if (z && z != zone) enh_wheel_select_step(z);
-        zone = z;
+    } else if (enh_wheel_select_active()) {      /* the course select: the keys and pads step */
         if (left) enh_wheel_select_step(-1);
         if (right) enh_wheel_select_step(1);
     }

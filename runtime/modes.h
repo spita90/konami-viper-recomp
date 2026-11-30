@@ -9,6 +9,7 @@ void modes_select(int mode);                           /* the mode of the next g
 void modes_tick(int attract);                          /* guest thread, every frame */
 void modes_draw(uint32_t *fb, int w, int h);           /* frontend, over the game (logical units) */
 int modes_active(void);
+int modes_player_gear(int *gears);                      /* a race's gear asked for (1..gears), -1 none (H shifter) */
 struct PPCContext;
 void modes_car_marker(struct PPCContext *c);           /* hook: the marker over a car is drawn */
 void modes_car_select(struct PPCContext *c);           /* hook: the car select screen, every frame */

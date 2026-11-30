@@ -94,6 +94,38 @@ int main(int argc, char **argv) {
     g_dev[2].axis[1] = 0;  poll(0); assert(fabs(wheel_value(ACT_GAS) - (0.5 - 0.02) / 0.98) < 1e-9);
     g_dev[2].axis[1] = 1;
 
+    /* PEDAL CALIBRATION: that pedal reaches only -0.2; all the way is then 1. One not pressed
+     * keeps what it had, and the calibration is written with the binding and read back */
+    poll(0);
+    wheel_pedal_cal_begin();
+    g_dev[2].axis[1] = 0.3;  poll(0);
+    g_dev[2].axis[1] = -0.2; poll(0);
+    g_dev[2].axis[1] = 0.9;  poll(0);
+    {
+        double now, far;
+        assert(wheel_pedal_cal_state(0, &now, &far) && fabs(now - 0.05) < 1e-9 && fabs(far - 0.6) < 1e-9);
+    }
+    assert(wheel_pedal_cal_end(1) == 1 && !wheel_pedal_cal_active());
+    assert(g_bind[ACT_GAS][2].cal && g_bind[ACT_GAS][2].rest == 1);
+    g_dev[2].axis[1] = -0.2; poll(0); assert(wheel_value(ACT_GAS) == 1);
+    g_dev[2].axis[1] = 0.4;  poll(0); assert(fabs(wheel_value(ACT_GAS) - (0.5 - 0.02) / 0.98) < 1e-9);
+    g_dev[2].axis[1] = 1;    poll(0); assert(wheel_value(ACT_GAS) == 0);
+    {
+        char line[256];
+        Bind back;
+        bind_format(&g_bind[ACT_GAS][2], line, sizeof line);
+        assert(strstr(line, " cal 1.000 -0.200") && bind_parse(line, &back));
+        assert(back.cal && back.rest == 1 && fabs(back.scale - g_bind[ACT_GAS][2].scale) < 1e-9);
+    }
+    wheel_pedal_cal_begin();
+    poll(0);
+    assert(wheel_pedal_cal_end(1) == 0 && g_bind[ACT_GAS][2].cal);
+    wheel_pedal_cal_begin();                 /* cancelled: nothing changes */
+    g_dev[2].axis[1] = -1; poll(0);
+    assert(wheel_pedal_cal_end(0) == 0 && g_bind[ACT_GAS][2].rest == 1 && fabs(g_bind[ACT_GAS][2].scale + 1 / 1.2) < 1e-9);
+    g_dev[2].axis[1] = 1; poll(0);
+    g_bind[ACT_GAS][2].cal = 0;
+
     /* a button held when the capture starts is not the one bound; the next one is */
     g_dev[0].btn[7] = 1;
     poll(0);
@@ -218,7 +250,7 @@ int main(int argc, char **argv) {
     poll(0);
     SDL_JoystickSetVirtualButton(vj, 4, 1);
     poll(0);
-    assert(wheel_down(ACT_SHIFT_UP) && !wheel_pressed(ACT_SHIFT_UP));   /* held from the capture: not a new press */
+    assert(!wheel_down(ACT_SHIFT_UP) && !wheel_pressed(ACT_SHIFT_UP));  /* held from the capture: released for the game until let go */
     SDL_JoystickSetVirtualButton(vj, 4, 0);
     poll(0);
     SDL_JoystickSetVirtualButton(vj, 4, 1);
@@ -232,7 +264,13 @@ int main(int argc, char **argv) {
     scan();
     assert(wheel_bind_count(ACT_STEER) == 1 && g_bind[ACT_STEER][0].type == B_AXIS && g_bind[ACT_STEER][0].code == 0);
     assert(g_bind[ACT_STEER][0].di >= 0 && g_dev[g_bind[ACT_STEER][0].di].wheel);
-    /* and its pedals, resting at one end: the axes after the steering (accelerator, brake, clutch) */
+    /* and its pedals, resting at one end: the axes after the steering (accelerator, brake, clutch).
+     * The scan opened the joysticks again: the virtual one is found anew */
+    vw = -1;
+    for (int i = 0; i < g_ndev; i++)
+        if (!strcmp(g_dev[i].id, "046D:C24F Test Wheel")) vw = i;
+    assert(vw >= 0);
+    vj = g_dev[vw].h;
     SDL_JoystickSetVirtualAxis(vj, 1, 32767);
     SDL_JoystickSetVirtualAxis(vj, 2, 32767);
     for (int i = 0; i < g_ndev; i++) backend_poll(&g_dev[i]);

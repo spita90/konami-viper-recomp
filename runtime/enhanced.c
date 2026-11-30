@@ -949,7 +949,8 @@ enum { T_START, T_OPTIONS, T_CREDITS, T_QUIT, T_GAME, T_SOUND, T_DISPLAY, T_BACK
        T_DISCONNECTED, T_PASTE, T_JOIN_CODE,
        T_FFB, T_FFB_DEVICE, T_FFB_DIRECTION, T_FFB_TEST, T_FFB_DETECT, T_WHEEL_RANGE, T_WHEEL_DEADZONE, T_MAPPING,
        T_AUTO, T_NORMAL, T_INVERTED, T_RESET, T_BIND_PRESS, T_BIND_TURN, T_BIND_HINT, T_NO_DEVICES, T_NOT_MOVED,
-       T_DONE, T_COUNT };
+       T_DONE, T_PEDAL_CAL, T_PEDALS_NOT_MOVED, T_PCAL_REST, T_PCAL_REST2, T_PCAL_PRESS,
+       T_PCAL_PRESS2, T_PCAL_PRESS3, T_PCAL_TAKEN, T_PCAL_KEYS, T_PCAL_NO_AXIS, T_PCAL_NONE, T_COUNT };
 static const char *const k_text[T_COUNT][2] = {
     { "START GAME", "INIZIA PARTITA" }, { "OPTIONS", "OPZIONI" }, { "CREDITS", "RICONOSCIMENTI" },
     { "QUIT", "ESCI" }, { "GAME", "GIOCO" }, { "SOUND", "AUDIO" }, { "DISPLAY", "SCHERMO" },
@@ -1003,6 +1004,15 @@ static const char *const k_text[T_COUNT][2] = {
     { "ENTER ADDS A BINDING, LEFT REMOVES THE LAST", "INVIO AGGIUNGE, SINISTRA TOGLIE L ULTIMO" },
     { "NO GAME DEVICE CONNECTED", "NESSUN DISPOSITIVO COLLEGATO" },
     { "THE WHEEL DID NOT MOVE", "IL VOLANTE NON SI E MOSSO" }, { "DONE", "FATTO" },
+    { "PEDAL CALIBRATION", "CALIBRAZIONE PEDALI" }, { "NO PEDAL PRESSED", "NESSUN PEDALE PREMUTO" },
+    { "TAKE YOUR FEET OFF THE PEDALS,", "TOGLI I PIEDI DAI PEDALI," },
+    { "THEN PRESS OK.", "POI PREMI OK." },
+    { "PRESS EACH PEDAL, ONE AT A TIME,", "PREMI OGNI PEDALE, UNO ALLA VOLTA," },
+    { "AS FAR AS IN YOUR HARDEST BRAKING,", "COME NELLA FRENATA PIU FORTE," },
+    { "THEN LET IT GO.", "POI RILASCIALO." },
+    { "TAKEN", "PRESO" }, { "OK SAVES.  BACK CANCELS.", "OK SALVA.  INDIETRO ANNULLA." },
+    { "NO AXIS BOUND", "NESSUN ASSE ASSEGNATO" },
+    { "NO PEDAL HAS AN AXIS BOUND.", "NESSUN PEDALE HA UN ASSE." },
 };
 static const char *const k_stick_response_name[] = { "LINEAR", "SOFT", "EXTRA SOFT" };
 static const char *const k_filtering_name[] = { "ORIGINAL", "DISABLED" };
@@ -1068,11 +1078,19 @@ static volatile int g_drop_id, g_drop_frames;
 #endif
 static int g_pause_controls, g_controls_cursor;
 /* CONTROLS, INPUT MAPPING (wheel.c): the actions with their bindings, over the options page or the
- * pause menu's CONTROLS; rows: the actions, RESET TO DEFAULTS, BACK */
+ * pause menu's CONTROLS; rows: the driving actions and the pause, RESET TO DEFAULTS, BACK. START,
+ * COIN, TEST, SERVICE and the menus' moves keep their defaults (keys, a known wheel's buttons) */
 static int g_bind_open;
 static volatile int g_bind_cursor;
 static int g_detect_result;                 /* DETECT FFB DIRECTION: 0 not run, 1 done, 2 the wheel did not move */
-#define BIND_ROWS (ACT_COUNT + 2)
+static int g_pcal_result;                   /* PEDAL CALIBRATION: 0 not run, 1 done, 2 no pedal pressed */
+static volatile int g_pcal_open;            /* its screen: 1 feet off the pedals, 2 pressing them (wheel.c watching) */
+static void pcal_close(int keep);
+static const int k_bind_act[] = { ACT_STEER, ACT_STEER_LEFT, ACT_STEER_RIGHT, ACT_GAS, ACT_BRAKE, ACT_HANDBRAKE,
+                                   ACT_SHIFT_UP, ACT_SHIFT_DOWN, ACT_GEAR_1, ACT_GEAR_2, ACT_GEAR_3, ACT_GEAR_4,
+                                   ACT_GEAR_5, ACT_GEAR_6, ACT_PAUSE };
+#define BIND_ACTS ((int)(sizeof k_bind_act / sizeof *k_bind_act))
+#define BIND_ROWS (BIND_ACTS + 2)
 static volatile int g_returning;           /* MAIN MENU from the pause: back to the attract */
 /* link play: why the session ended, when the player did not leave it (host closed or gone),
  * shown over the menu for a few seconds once the game is back in the attract mode */
@@ -1108,6 +1126,8 @@ int enh_escape(void) {
     if (!g_enhanced || !g_font || g_apply || g_returning || !g_booted) return 0;
     if (g_bind_open && (g_paused || enh_menu_active())) { g_bind_open = 0; return 1; }
     g_bind_open = 0;
+    if (g_pcal_open && enh_menu_active()) { pcal_close(0); return 1; }
+    if (g_pcal_open) pcal_close(0);
     if (g_paused) { if (g_pause_controls) g_pause_controls=0; else g_paused=0; return 1; }
     if (enh_menu_active()) {
         if (g_screen == SCREEN_MAIN) return 0;      /* the main menu: Esc quits, as before */
@@ -1149,10 +1169,10 @@ static void bind_action(int action) {
     case ENH_UP: g_bind_cursor = (g_bind_cursor + BIND_ROWS - 1) % BIND_ROWS; break;
     case ENH_DOWN: g_bind_cursor = (g_bind_cursor + 1) % BIND_ROWS; break;
     case ENH_BACK: g_bind_open = 0; break;
-    case ENH_LEFT: if (g_bind_cursor < ACT_COUNT) wheel_bind_remove_last(g_bind_cursor); break;
+    case ENH_LEFT: if (g_bind_cursor < BIND_ACTS) wheel_bind_remove_last(k_bind_act[g_bind_cursor]); break;
     case ENH_OK:
-        if (g_bind_cursor < ACT_COUNT) wheel_capture_begin(g_bind_cursor);
-        else if (g_bind_cursor == ACT_COUNT) wheel_bind_defaults();
+        if (g_bind_cursor < BIND_ACTS) wheel_capture_begin(k_bind_act[g_bind_cursor]);
+        else if (g_bind_cursor == BIND_ACTS) wheel_bind_defaults();
         else g_bind_open = 0;
         break;
     default: break;
@@ -1160,6 +1180,23 @@ static void bind_action(int action) {
 }
 
 static void change_ffb(int dir) { wheel_set_ffb_strength(wheel_ffb_strength() + dir * 10); }
+
+/* PEDAL CALIBRATION's screen: OK with the feet off the pedals starts it, OK again saves, BACK
+ * (or Esc) cancels */
+static void pcal_close(int keep) {
+    if (wheel_pedal_cal_active()) {
+        int n = wheel_pedal_cal_end(keep);
+        if (keep) g_pcal_result = n ? 1 : 2;
+    }
+    g_pcal_open = 0;
+}
+
+static void pcal_action(int action) {
+    if (action == ENH_BACK) pcal_close(0);
+    else if (action != ENH_OK) return;
+    else if (g_pcal_open == 1) { wheel_pedal_cal_begin(); g_pcal_open = 2; }
+    else pcal_close(1);
+}
 
 /* the pause menu's CONTROLS: STICK RESPONSE, RUMBLE STRENGTH, the wheel's force feedback, INPUT
  * MAPPING, STEERING (touch controls with tilt), then BACK */
@@ -1239,6 +1276,7 @@ static int page_rows(int page, int *rows) {
         rows[n++] = -23;
         rows[n++] = -24;
         rows[n++] = -25;
+        rows[n++] = -28;
         rows[n++] = -26;
 #endif
 #ifdef VIPER_MOBILE
@@ -1274,6 +1312,7 @@ static void page_change(int row, int dir) {
     if (row == -25) { wheel_set_deadzone(wheel_deadzone() + dir); return; }
     if (row == -26) { g_bind_open = 1; g_bind_cursor = 0; return; }
     if (row == -27) { g_detect_result = wheel_ffb_detect() ? 1 : 2; return; }
+    if (row == -28) { g_pcal_open = 1; return; }
     if (row == -13) { change_steering(); return; }
     if (row == -10) { g_set.filtering = !g_set.filtering; voodoo_set_filtering(g_set.filtering); settings_save(); return; }
     /* the renderer changes with the window's kind: applied by the restart on leaving OPTIONS */
@@ -1496,6 +1535,7 @@ static void link_action(int action) {          /* a tap on STAY or LEAVE (ENH_OK
 
 void enh_menu_action(int action) {
     if (g_bind_open && (g_paused || enh_menu_active())) { bind_action(action); return; }
+    if (g_pcal_open && enh_menu_active()) { pcal_action(action); return; }
     if (g_paused) { pause_action(action); return; }
 #ifdef VIPER_P2P
     if (enh_link_menu_active()) { link_action(action); return; }
@@ -1782,16 +1822,17 @@ static void draw_bind(uint32_t *fb, int w, int h) {
     for (int i = top; i < top + vis; i++, y += step) {
         uint32_t col = i == cur ? yellow : white;
         char value[160] = "";
-        const char *label = i == ACT_COUNT ? T(T_RESET) : i > ACT_COUNT ? T(T_BACK) : wheel_action_name(i, lang);
-        if (i < ACT_COUNT && cap == i) snprintf(value, sizeof value, "%s", T(i == ACT_STEER ? T_BIND_TURN : T_BIND_PRESS));
-        else if (i < ACT_COUNT)
-            for (int k = 0; k < wheel_bind_count(i); k++) {
+        int act = i < BIND_ACTS ? k_bind_act[i] : -1;
+        const char *label = i == BIND_ACTS ? T(T_RESET) : i > BIND_ACTS ? T(T_BACK) : wheel_action_name(act, lang);
+        if (act >= 0 && cap == act) snprintf(value, sizeof value, "%s", T(act == ACT_STEER ? T_BIND_TURN : T_BIND_PRESS));
+        else if (act >= 0)
+            for (int k = 0; k < wheel_bind_count(act); k++) {
                 char one[48];
                 size_t len = strlen(value);
-                wheel_bind_text(i, k, one, sizeof one);
+                wheel_bind_text(act, k, one, sizeof one);
                 snprintf(value + len, sizeof value - len, "%s%s", len ? ",  " : "", one);
             }
-        if (i < ACT_COUNT && cap == i) draw_centered(fb, w, h, z, y, value, yellow);   /* the row asks, alone */
+        if (act >= 0 && cap == act) draw_centered(fb, w, h, z, y, value, yellow);   /* the row asks, alone */
         else {
             draw_text(fb, w, h, z, left, y, label, col);
             draw_text(fb, w, h, z, right - text_width(z, value), y, value, col);
@@ -1807,6 +1848,46 @@ static void draw_bind(uint32_t *fb, int w, int h) {
         wheel_device_text(i, line, sizeof line);
         draw_centered(fb, w, h, z, y, line, grey);
     }
+}
+
+/* PEDAL CALIBRATION: what to do, then each pedal's bar: where it is now, and a mark where it went
+ * farthest; its name turns green once it moved enough to be taken */
+static void draw_pcal(uint32_t *fb, int w, int h) {
+    const uint32_t white = 0xffffff, yellow = 0xffd800, grey = 0xc0c0c0, green = 0x40e040;
+    const int z = FONT_SMALL, fh = font_height(z), line = fh + 4, left = 40, right = w - 40;
+    int lang = menu_language(), y = 62;
+    dim_rect(fb, w, h, 0, 0, w, h, 235);
+    draw_centered(fb, w, h, FONT_LARGE, 14, T(T_PEDAL_CAL), yellow);
+    if (g_pcal_open == 1) {
+        draw_centered(fb, w, h, z, y, T(T_PCAL_REST), white);
+        draw_centered(fb, w, h, z, y + line, T(T_PCAL_REST2), white);
+        draw_centered(fb, w, h, z, h - 6 - fh, T(T_PCAL_KEYS), grey);
+        return;
+    }
+    draw_centered(fb, w, h, z, y, T(T_PCAL_PRESS), white);
+    draw_centered(fb, w, h, z, y += line, T(T_PCAL_PRESS2), white);
+    draw_centered(fb, w, h, z, y += line, T(T_PCAL_PRESS3), white);
+    y += line * 2;
+    static const int k_pedal[3] = { ACT_GAS, ACT_BRAKE, ACT_HANDBRAKE };
+    int bar0 = left + 150, bar1 = right - 60, bars = 0, min = wheel_pedal_cal_min();
+    for (int k = 0; k < 3; k++, y += line + 6) {
+        double now, far;
+        if (!wheel_pedal_cal_state(k, &now, &far)) {
+            draw_text(fb, w, h, z, left, y, wheel_action_name(k_pedal[k], lang), grey);
+            draw_text(fb, w, h, z, bar0, y, T(T_PCAL_NO_AXIS), grey);
+            continue;
+        }
+        bars++;
+        int taken = far * 100 >= min, top = y + 1, bot = y + fh - 1;
+        draw_text(fb, w, h, z, left, y, wheel_action_name(k_pedal[k], lang), taken ? green : white);
+        fill_rect(fb, w, h, bar0, top, bar1, bot, 255, 0x303030);
+        fill_rect(fb, w, h, bar0, top, bar0 + (int)((bar1 - bar0) * now), bot, 255, white);
+        int fx = bar0 + (int)((bar1 - bar0) * far);
+        fill_rect(fb, w, h, fx - 1, top - 2, fx + 1, bot + 2, 255, yellow);
+        if (taken) draw_text(fb, w, h, z, bar1 + 8, y, T(T_PCAL_TAKEN), green);
+    }
+    if (!bars) draw_centered(fb, w, h, z, y, T(T_PCAL_NONE), yellow);
+    draw_centered(fb, w, h, z, h - 6 - fh, T(T_PCAL_KEYS), grey);
 }
 
 /* the pause menu's CONTROLS, drawn as an options page */
@@ -2077,6 +2158,7 @@ static void draw_net(uint32_t *fb, int w, int h) {
 static void draw_menu(uint32_t *fb, int w, int h) {
     const uint32_t white = 0xffffff, yellow = 0xffd800, grey = 0xc0c0c0;
     if (g_bind_open) { draw_bind(fb, w, h); return; }
+    if (g_pcal_open) { draw_pcal(fb, w, h); return; }
     if (g_screen == SCREEN_NET || g_screen == SCREEN_NET_JOIN) { draw_net(fb, w, h); return; }
     int lang = menu_language();
     if (g_screen == SCREEN_MAIN) {
@@ -2165,6 +2247,10 @@ static void draw_menu(uint32_t *fb, int w, int h) {
             else if (rows[i] == -27) { label = T(T_FFB_DETECT); value = g_detect_result == 1 ? T(T_DONE) : g_detect_result == 2 ? T(T_NOT_MOVED) : ""; }
             else if (rows[i] == -24) { label = T(T_WHEEL_RANGE); snprintf(buf, sizeof buf, "%d", wheel_range()); value = buf; }
             else if (rows[i] == -25) { label = T(T_WHEEL_DEADZONE); snprintf(buf, sizeof buf, "%d", wheel_deadzone()); value = buf; }
+            else if (rows[i] == -28) {
+                label = T(T_PEDAL_CAL);
+                value = g_pcal_result == 1 ? T(T_DONE) : g_pcal_result == 2 ? T(T_PEDALS_NOT_MOVED) : "";
+            }
             else if (rows[i] == -26) { label = T(T_MAPPING); value = ""; }
             else if (rows[i] == -13) { label = T(T_STEERING); value = T(frontend_steering_mode() ? T_TILT : T_TOUCH); }
             else if (rows[i] == -10) { label = T(T_FILTERING); value = k_filtering_name[g_set.filtering]; }

@@ -28,6 +28,11 @@ int wheel_range(void) { return 100; }
 void wheel_set_range(int percent) { (void)percent; }
 int wheel_deadzone(void) { return 0; }
 void wheel_set_deadzone(int percent) { (void)percent; }
+void wheel_pedal_cal_begin(void) {}
+int wheel_pedal_cal_active(void) { return 0; }
+int wheel_pedal_cal_end(int keep) { (void)keep; return 0; }
+int wheel_pedal_cal_state(int pedal, double *now, double *far) { (void)pedal; *now = *far = 0; return 0; }
+int wheel_pedal_cal_min(void) { return 15; }
 const char *wheel_action_name(int action, int lang) { (void)action; (void)lang; return ""; }
 int wheel_bind_count(int action) { (void)action; return 0; }
 void wheel_bind_text(int action, int i, char *buf, size_t n) { (void)action; (void)i; if (n) buf[0] = 0; }

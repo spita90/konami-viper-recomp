@@ -65,6 +65,8 @@ typedef struct {
     int type;
     int code;                       /* scancode, button, hat * 4 + direction, axis slot */
     int inverted, half;             /* an axis: pressed towards its minimum; rests in the middle */
+    int cal;                        /* a calibrated pedal (PEDAL CALIBRATION): from rest, 1 at rest + 1 / scale */
+    double rest, scale;
     char dev[128];                  /* the device's id */
     int di;                         /* the device now, -1 = not connected */
 } Bind;
@@ -73,17 +75,21 @@ static int g_nbind[ACT_COUNT];
 
 static const char *const k_action_key[ACT_COUNT] = {
     "steer", "steer_left", "steer_right", "gas", "brake", "handbrake", "shift_up", "shift_down", "start", "coin",
-    "test", "service", "pause", "menu_up", "menu_down", "menu_left", "menu_right", "menu_ok", "menu_back" };
+    "test", "service", "gear_1", "gear_2", "gear_3", "gear_4", "gear_5", "gear_6", "pause", "menu_up", "menu_down", "menu_left", "menu_right", "menu_ok", "menu_back" };
 static const char *const k_action_name[ACT_COUNT][2] = {
     { "STEERING AXIS", "ASSE STERZO" }, { "STEER LEFT", "STERZA A SINISTRA" }, { "STEER RIGHT", "STERZA A DESTRA" },
     { "ACCELERATOR", "ACCELERATORE" }, { "BRAKE", "FRENO" }, { "HANDBRAKE", "FRENO A MANO" },
     { "SHIFT UP", "MARCIA SU" }, { "SHIFT DOWN", "MARCIA GIU" }, { "START - VIEW", "START - VISUALE" },
-    { "COIN", "GETTONE" }, { "TEST", "TEST" }, { "SERVICE", "SERVICE" }, { "PAUSE", "PAUSA" },
+    { "COIN", "GETTONE" }, { "TEST", "TEST" }, { "SERVICE", "SERVICE" },
+    { "GEAR 1", "MARCIA 1" }, { "GEAR 2", "MARCIA 2" }, { "GEAR 3", "MARCIA 3" }, { "GEAR 4", "MARCIA 4" },
+    { "GEAR 5", "MARCIA 5" }, { "GEAR 6", "MARCIA 6" }, { "PAUSE", "PAUSA" },
     { "MENU UP", "MENU SU" }, { "MENU DOWN", "MENU GIU" }, { "MENU LEFT", "MENU SINISTRA" },
     { "MENU RIGHT", "MENU DESTRA" }, { "MENU OK", "MENU OK" }, { "MENU BACK", "MENU INDIETRO" } };
 
 static char g_path[1040];
-static int g_ffb_strength = 100, g_ffb_invert, g_range = 100, g_deadzone = 0;
+/* force feedback at 60% by default: the cabinet motor's full torque on a consumer wheel felt too strong */
+#define FFB_DEFAULT_STRENGTH 60
+static int g_ffb_strength = FFB_DEFAULT_STRENGTH, g_ffb_invert, g_range = 100, g_deadzone = 0;
 static char g_ffb_device[128];      /* the id chosen, "" = AUTO */
 static unsigned g_generation;
 static void *g_window;
@@ -92,6 +98,7 @@ static int g_rescan;
 static double g_value[ACT_COUNT];
 static uint8_t g_cur[ACT_COUNT], g_prev[ACT_COUNT], g_edge[ACT_COUNT];
 static uint8_t g_key_block[SDL_NUM_SCANCODES];
+static uint8_t g_dev_block[ACT_COUNT][WHEEL_MAX_BINDS];   /* the same for a device's button or hat */
 static int g_steer_on;
 static double g_steer;
 
@@ -1006,8 +1013,21 @@ static void bind_format(const Bind *b, char *buf, size_t n) {
     case B_KEY: snprintf(buf, n, "key %s", SDL_GetScancodeName((SDL_Scancode)b->code)); break;
     case B_BUTTON: snprintf(buf, n, "%s | button %d", b->dev, b->code + 1); break;
     case B_HAT: snprintf(buf, n, "%s | hat %d %s", b->dev, b->code / 4 + 1, k_hat_name[b->code % 4]); break;
-    default: snprintf(buf, n, "%s | axis %s%s%s", b->dev, k_axis_name[b->code], b->inverted ? " inverted" : "", b->half ? " half" : ""); break;
+    default:
+        snprintf(buf, n, "%s | axis %s%s%s", b->dev, k_axis_name[b->code], b->inverted ? " inverted" : "", b->half ? " half" : "");
+        if (b->cal) {
+            size_t l = strlen(buf);
+            snprintf(buf + l, n - l, " cal %.3f %.3f", b->rest, b->rest + 1 / b->scale);
+        }
+        break;
     }
+}
+
+#define PCAL_MIN_TRAVEL 0.3     /* of the axis' -1..1: less is a pedal not pressed in the calibration */
+static void set_cal(Bind *b, double rest, double full) {
+    b->cal = fabs(full - rest) >= PCAL_MIN_TRAVEL;
+    b->rest = rest;
+    b->scale = b->cal ? 1 / (full - rest) : 0;
 }
 
 static int bind_parse(const char *v, Bind *b) {
@@ -1045,6 +1065,9 @@ static int bind_parse(const char *v, Bind *b) {
                 b->code = s;
                 b->inverted = !strcmp(opt1, "inverted") || !strcmp(opt2, "inverted");
                 b->half = !strcmp(opt1, "half") || !strcmp(opt2, "half");
+                const char *cal = strstr(bar, " cal ");
+                double rest, full;
+                if (cal && sscanf(cal + 5, "%lf %lf", &rest, &full) == 2) set_cal(b, rest, full);
                 return 1;
             }
     return 0;
@@ -1076,7 +1099,8 @@ static void save(void) {
                "#   key <name>                      a key, by its place on a US keyboard\n"
                "#   <device> | button <n>           a device is \"VID:PID product name\", as the menu lists them\n"
                "#   <device> | hat <n> up|right|down|left\n"
-               "#   <device> | axis x|y|z|rx|ry|rz|slider0|slider1|extra0|extra1 [inverted] [half]\n", WHEEL_MAX_BINDS);
+               "#   <device> | axis x|y|z|rx|ry|rz|slider0|slider1|extra0|extra1 [inverted] [half] [cal <rest> <full>]\n"
+               "#     cal: a pedal's axis where it rests and where it is all the way down (PEDAL CALIBRATION)\n", WHEEL_MAX_BINDS);
     for (int a = 0; a < ACT_COUNT; a++) {
         if (!g_nbind[a]) fprintf(f, "%s = none\n", k_action_key[a]);
         for (int i = 0; i < g_nbind[a]; i++) {
@@ -1148,6 +1172,44 @@ static void scan(void) {
             added = 1;
         }
         if (added) { rt_log("wheel: %s: the paddles shift\n", d->id); save(); }
+        break;
+    }
+    /* a Logitech wheel with the Xbox buttons (G920, G923 for Xbox): A is START (the view in a race)
+     * and the menus' OK, B the menus' back, the menu button the pause; measured on a G920: A 0,
+     * B 1, X 2, Y 3, menu 6, view 7, Xbox 10 (counting from 0) */
+    for (int i = 0; i < g_ndev; i++) {
+        const Dev *d = &g_dev[i];
+        if (!d->wheel || d->vid != 0x046d || (d->pid != 0xc262 && d->pid != 0xc26e) || d->nbuttons < 11) continue;
+        static const int k_face[4][2] = { { ACT_START, 0 }, { ACT_MENU_OK, 0 }, { ACT_MENU_BACK, 1 }, { ACT_PAUSE, 6 } };
+        int added = 0;
+        for (int k = 0; k < 4; k++) {
+            int a = k_face[k][0], devbound = 0;
+            for (int n = 0; n < g_nbind[a]; n++) devbound |= g_bind[a][n].type != B_KEY;
+            if (devbound) continue;
+            Bind b = { .type = B_BUTTON, .code = k_face[k][1], .di = i };
+            copy(b.dev, sizeof b.dev, d->id);
+            bind_add(a, &b);
+            added = 1;
+        }
+        if (added) { rt_log("wheel: %s: A is START and OK, B back, the menu button the pause\n", d->id); save(); }
+        break;
+    }
+    /* the Logitech H shifter, plugged into the wheel: its gears 1-6 are the wheel's buttons 13-18
+     * (reverse 12, which the games do not have), when the gears have no device of their own yet */
+    for (int i = 0; i < g_ndev; i++) {
+        const Dev *d = &g_dev[i];
+        if (!d->wheel || d->vid != 0x046d || d->nbuttons < 18) continue;
+        int added = 0;
+        for (int k = 0; k < WHEEL_GEARS; k++) {
+            int a = ACT_GEAR_1 + k, devbound = 0;
+            for (int n = 0; n < g_nbind[a]; n++) devbound |= g_bind[a][n].type != B_KEY;
+            if (devbound) continue;
+            Bind b = { .type = B_BUTTON, .code = 12 + k, .di = i };
+            copy(b.dev, sizeof b.dev, d->id);
+            bind_add(a, &b);
+            added = 1;
+        }
+        if (added) { rt_log("wheel: %s: the H shifter's gears\n", d->id); save(); }
         break;
     }
     /* its D-pad (the first hat) steps through the menus and the selections, and steers, when those
@@ -1231,20 +1293,32 @@ static int text_key(int sc) {
            (k >= SDLK_SPACE && k <= SDLK_z) || (k >= SDLK_KP_1 && k <= SDLK_KP_PERIOD);
 }
 
+/* the brake is full at 80% of its travel: a wheel's brake pedal is stiffer than the accelerator
+ * (the G920's ends on a rubber stop), and the whole travel asked too much of the foot */
+#define BRAKE_GAIN 1.25
+
 static double axis_value(const Bind *b, double v) {
-    if (b->inverted) v = -v;
-    v = b->half ? v : (v + 1) / 2;
+    if (b->cal) v = (v - b->rest) * b->scale;
+    else {
+        if (b->inverted) v = -v;
+        v = b->half ? v : (v + 1) / 2;
+    }
     const double dz = 0.02;                 /* a pedal that does not rest exactly at its end */
     return v <= dz ? 0 : v >= 1 ? 1 : (v - dz) / (1 - dz);
 }
 
-static double bind_value(const Bind *b, int game, const Uint8 *keys, int focus) {
+static int dev_down(const Bind *b) {         /* a button or hat direction held */
+    if (b->di < 0) return 0;
+    const Dev *d = &g_dev[b->di];
+    if (b->type == B_BUTTON) return d->btn[b->code];
+    return b->type == B_HAT && pov_dir(d->pov[b->code / 4], b->code % 4);
+}
+
+static double bind_value(const Bind *b, int game, const Uint8 *keys, int focus, int blocked) {
     if (b->type == B_KEY) return keys && keys[b->code] && !(game && g_key_block[b->code]) ? 1 : 0;
     if (b->di < 0 || !focus) return 0;
-    const Dev *d = &g_dev[b->di];
-    if (b->type == B_BUTTON) return d->btn[b->code] ? 1 : 0;
-    if (b->type == B_HAT) return pov_dir(d->pov[b->code / 4], b->code % 4) ? 1 : 0;
-    return axis_value(b, d->axis[b->code]);
+    if (b->type != B_AXIS) return dev_down(b) && !(game && blocked) ? 1 : 0;
+    return axis_value(b, g_dev[b->di].axis[b->code]);
 }
 
 /* a wheel's pedals: the first three axes after the steering that rest at one end are the
@@ -1283,6 +1357,73 @@ static void bind_pedals(void) {
 
 static void capture_poll(Uint32 now);
 
+/* PEDAL CALIBRATION: each pedal's axis from where it rests to the farthest a foot takes it, for a
+ * pedal that does not reach the end of its axis (a brake on a rubber stop). Bindings of the
+ * accelerator, the brake and the handbrake; the extremes are watched only while it runs */
+#define PCAL_ACTS 3                         /* ACT_GAS, ACT_BRAKE, ACT_HANDBRAKE */
+static volatile int g_pcal;
+static double g_pcal_rest[PCAL_ACTS][WHEEL_MAX_BINDS], g_pcal_far[PCAL_ACTS][WHEEL_MAX_BINDS];
+
+static const Bind *pcal_axis(int k, int i) {
+    const Bind *b = &g_bind[ACT_GAS + k][i];
+    return b->type == B_AXIS && b->di >= 0 ? b : NULL;
+}
+
+static void pcal_track(void) {
+    for (int k = 0; k < PCAL_ACTS; k++)
+        for (int i = 0; i < g_nbind[ACT_GAS + k]; i++) {
+            const Bind *b = pcal_axis(k, i);
+            if (!b) continue;
+            double v = g_dev[b->di].axis[b->code];
+            if (fabs(v - g_pcal_rest[k][i]) > fabs(g_pcal_far[k][i] - g_pcal_rest[k][i])) g_pcal_far[k][i] = v;
+        }
+}
+
+void wheel_pedal_cal_begin(void) {          /* the pedals rest now */
+    for (int k = 0; k < PCAL_ACTS; k++)
+        for (int i = 0; i < g_nbind[ACT_GAS + k]; i++) {
+            const Bind *b = pcal_axis(k, i);
+            if (b) g_pcal_rest[k][i] = g_pcal_far[k][i] = g_dev[b->di].axis[b->code];
+        }
+    g_pcal = 1;                             /* last, as wheel_capture_begin */
+}
+
+int wheel_pedal_cal_active(void) { return g_pcal; }
+
+/* for the calibration's screen: the pedal's first axis binding, how far from rest it is now and
+ * the farthest it went, in parts of the whole axis (0..1) */
+int wheel_pedal_cal_state(int pedal, double *now, double *far) {
+    for (int i = 0; i < g_nbind[ACT_GAS + pedal]; i++) {
+        const Bind *b = pcal_axis(pedal, i);
+        if (!b) continue;
+        *now = fmin(fabs(g_dev[b->di].axis[b->code] - g_pcal_rest[pedal][i]) / 2, 1);
+        *far = fmin(fabs(g_pcal_far[pedal][i] - g_pcal_rest[pedal][i]) / 2, 1);
+        return 1;
+    }
+    return 0;
+}
+
+int wheel_pedal_cal_min(void) { return (int)(PCAL_MIN_TRAVEL / 2 * 100 + 0.5); }
+
+int wheel_pedal_cal_end(int keep) {
+    if (!g_pcal) return 0;
+    g_pcal = 0;
+    if (!keep) return 0;
+    int n = 0;
+    for (int k = 0; k < PCAL_ACTS; k++)
+        for (int i = 0; i < g_nbind[ACT_GAS + k]; i++) {
+            if (!pcal_axis(k, i)) continue;
+            Bind *b = &g_bind[ACT_GAS + k][i];
+            double rest = g_pcal_rest[k][i], full = g_pcal_far[k][i];
+            if (fabs(full - rest) < PCAL_MIN_TRAVEL) continue;     /* not pressed: kept as it was */
+            set_cal(b, rest, full);
+            rt_log("wheel: %s calibrated, axis %s from %+.3f to %+.3f\n", k_action_key[ACT_GAS + k], k_axis_name[b->code], rest, full);
+            n++;
+        }
+    if (n) save();
+    return n;
+}
+
 void wheel_poll(int focus, int keys_mode) {
     Uint32 now = SDL_GetTicks();
     if (g_rescan && (Sint32)(now - g_rescan_at) >= 0 && g_cap < 0) { g_rescan = 0; if (backend_changed()) scan(); }
@@ -1293,6 +1434,7 @@ void wheel_poll(int focus, int keys_mode) {
     g_t_poll_sum += took;
     if (took > g_t_poll_max) g_t_poll_max = took;
     const Uint8 *keys = SDL_GetKeyboardState(NULL);
+    if (g_pcal) pcal_track();
     if (g_cap >= 0) {
         capture_poll(now);
         keys_mode = 2;
@@ -1304,6 +1446,15 @@ void wheel_poll(int focus, int keys_mode) {
             if (g_bind[a][i].type != B_KEY) continue;
             if (!keys[sc]) g_key_block[sc] = 0;
             else if (keys_mode == 2 || (keys_mode == 1 && text_key(sc))) g_key_block[sc] = 1;
+        }
+    /* and a button or a hat direction held while a menu had the controls (A confirming START GAME
+     * is not also the game's START) */
+    for (int a = 0; a < ACT_PAUSE; a++)
+        for (int i = 0; i < g_nbind[a]; i++) {
+            const Bind *b = &g_bind[a][i];
+            if (b->type != B_BUTTON && b->type != B_HAT) continue;
+            if (!dev_down(b)) g_dev_block[a][i] = 0;
+            else if (keys_mode == 2) g_dev_block[a][i] = 1;
         }
     g_steer_on = 0;
     g_steer = 0;
@@ -1321,10 +1472,10 @@ void wheel_poll(int focus, int keys_mode) {
                 continue;
             }
             if (a >= ACT_PAUSE && b->type == B_KEY && menu_fixed_key(b->code)) continue;
-            double v = bind_value(b, a < ACT_PAUSE, keys, focus);
+            double v = bind_value(b, a < ACT_PAUSE, keys, focus, g_dev_block[a][i]);
             if (v > best) best = v;
         }
-        g_value[a] = g_cap >= 0 ? 0 : best;
+        g_value[a] = g_cap >= 0 ? 0 : a == ACT_BRAKE ? fmin(best * BRAKE_GAIN, 1) : best;
         g_prev[a] = g_cur[a];
         g_cur[a] = g_value[a] > 0.5;
         g_edge[a] = g_cur[a] && !g_prev[a];
@@ -1405,6 +1556,10 @@ static void capture_poll(Uint32 now) {
 }
 
 /* ================================================================== force feedback */
+/* the centring spring at full lock (the game's steering at its end), as a share of the motor's
+ * full torque, before the strength setting */
+#define FFB_SPRING 0.4
+
 static Uint32 g_test_until;
 static double g_detect_force;       /* a raw force while the direction is being found */
 static int g_detecting;
@@ -1421,6 +1576,10 @@ void wheel_ffb_update(uint8_t motor, int active) {
         /* DirectInput's sign is where the force comes from: a pull to the right is negative */
         if (active && (motor & 0x80) && torque)
             force = torque / 15.0 * g_ffb_strength / 100.0 * ((motor & 0x10) ? -1 : 1) * (g_ffb_invert ? -1 : 1);
+        /* the cabinet's spring, always there: the wheel comes back to the centre also when the motor
+         * is off (the car in the air); in steps of 1/256, so a wheel at rest sends nothing */
+        if (g_steer_on)
+            force += round(g_steer * FFB_SPRING * 256) / 256 * g_ffb_strength / 100.0 * (g_ffb_invert ? -1 : 1);
     }
     Uint64 t0 = SDL_GetPerformanceCounter();
     ffb_tick(force, g_ffb_strength > 0, now);

@@ -370,6 +370,11 @@ The modules use the PowerOpen/AIX ABI: function pointers are descriptors `{code,
     - On macOS and Linux (`wheel.c`, SDL backend) the same force is an SDL haptic constant
       force (the steering axis direction, autocentre off, gain 100), through the system's force
       feedback: Linux's kernel drivers (hid-logitech-hidpp, hid-lg4ff, hid-tmff2, hid-fanatec...).
+      - The cabinet's centring spring, on every backend: a force toward the centre in proportion
+        to the game's steering (`FFB_SPRING`, 0.4 of the motor's full torque at full lock, times
+        the strength), added to the motor's and always there, as the spring of the cabinet. With
+        the motor off (the car in the air, in both games) the wheel stayed where it was left. In
+        steps of 1/256, so a wheel at rest sends no new force.
       macOS has none for the wheels (no maker ships the ForceFeedback plugin: a G920 is a
       joystick there, `SDL_JoystickIsHaptic` 0), so a wheel without one is driven directly over
       HID (`SDL_hid`, the protocols of the Linux drivers):
@@ -476,21 +481,55 @@ The modules use the PowerOpen/AIX ABI: function pointers are descriptors `{code,
   the gamepad code keeps, with rumble. The phone apps have keys only. A device is remembered as "VID:PID product
   name" (with its shape, `[A8 B108]`, when several share the name) and found again by that id,
   else by its name, else by its product with what is bound present. The frontend reads the
-  actions once per loop as held state; the keys of a menu or of the name entry stay released
-  for the game until let go. A bound steering axis positions the wheel directly, without the
-  ramp of the keys and the stick. `<binary>_controls.ini` holds them for both modes.
+  actions once per loop as held state; the keys of a menu or of the name entry, and the buttons
+  and hat directions of a menu, stay released for the game until let go (A confirming START GAME
+  is not also the game's START). A bound steering axis positions the wheel directly, without the
+  ramp of the keys and the stick. `<binary>_controls.ini` holds them for both modes. INPUT
+  MAPPING (`k_bind_act` in `enhanced.c`) lists only the driving actions and the pause: START,
+  COIN, TEST, SERVICE and the menus' moves keep their defaults and the file's lines, and are
+  not shown.
   - **A wheel plugged in is bound by itself** (macOS, Linux: the devices SDL calls wheels), each
     action only while it has nothing but keys, and saved: the steering is its first axis, full
     lock at 30% (`WHEEL_DEFAULT_RANGE`: about 270 degrees in all on a 900 degree wheel; at 100%
     a G920 needed half a turn and more each way, and the selections much turning); the pedals
     are the first axes after it that rest at one end, half a second after the scan (before,
     SDL may not have read them): accelerator, brake, and the clutch as the handbrake, pressed
-    away from where they rest; the D-pad (the first hat) moves through the menus and the
+    away from where they rest (the brake, any binding, is full at 80% of its travel:
+    `BRAKE_GAIN`; the G920's stiff brake needed too hard a press); the D-pad (the first hat) moves through the menus and the
     selections and steers; a Logitech wheel's paddles shift (buttons 5 and 6: right up, left
-    down). Measured on a G920 on macOS: axes steering, accelerator, brake, clutch, resting at
+    down); on a Logitech wheel with the Xbox buttons (G920, G923 for Xbox) A is START and the
+    menus' OK, B the menus' back, the menu button the pause (A 0, B 1, X 2, Y 3, menu 6, view 7,
+    Xbox 10, counting from 0). Measured on a G920 on macOS: axes steering, accelerator, brake, clutch, resting at
     +32767; paddles 4 and 5; the H shifter's gears 1-6 buttons 12-17, reverse 11.
-  - The wheel selects (the course select) step when the wheel turns past 15% of its lock and
-    comes back within 8%, not 35%.
+  - **PEDAL CALIBRATION** (CONTROLS page) opens a screen of its own (enhanced.c, `draw_pcal`):
+    "feet off the pedals, then OK"; that OK takes where the pedal axes rest (the
+    bindings of accelerator, brake and handbrake) and `pcal_track` keeps, while it runs only,
+    the value farthest from rest of each. The screen then asks for each pedal pressed once as
+    far as in the hardest braking and shows a bar per pedal (its first axis binding: where it is,
+    a mark where it went farthest, its name green once taken). OK saves, BACK or Esc cancels.
+    A pedal moved at least 0.3 of the axis (`PCAL_MIN_TRAVEL`) gets `cal rest full` on its binding line, and
+    `axis_value` maps rest..full to 0..1 in place of the whole axis (the same small dead zone
+    at rest, then `BRAKE_GAIN`); one not pressed keeps what it had. For a pedal that does not
+    reach the end of its axis. A binding made again starts uncalibrated.
+  - The wheel selects (course, transmission, Xtrial's colour): a bound steering wheel picks by its
+    position, as on the cabinet (GTI Club 2's MOUNTAIN is full lock left: about 120 degrees at
+    30%); the keys and the pads step through the choices. Stepping with the wheel (a step each
+    time it passed a share of its lock) needed turning, coming back and turning again.
+  - **H shifter** (GEAR 1-6, `gear_shifter` in `frontend_sdl.c`): the cabinets have a sequential
+    lever, so SHIFT UP or SHIFT DOWN is pressed (80 ms, then 80 ms released, one press at a
+    time) until the gear the game has asked for is the one selected, or the game's last. The
+    game's gear is read from the player's car in a race (`modes_player_gear`: the profile's
+    `modes.player_gear`, a byte of the player object, and `modes.gears`): GTI Club 2 `+0x8C`,
+    Thrill Drive 2 `+0x93` (the low byte of the word `+0x90`), 1-5 in both, no reverse (SHIFT
+    DOWN in first does nothing). Found in a race with the manual gearbox, shifting up and down
+    and comparing the object at each press (`RT_DUMP_RAM_EVERY`, `RT_DUMP_RAM_RANGE`); the
+    other copies (GTI Club 2 `+0x8D`, `+0x4AB`, `+0x4AC`; TD2 `+0x97`, `+0x743`, `+0x744`)
+    follow a few frames later, the last being the gear engaged. The versions that inherit the
+    profile have the same object layout. Neutral, out of a race or a game without the field
+    (Xtrial, whose lever leans the truck) press nothing; three presses the game does not take
+    (the automatic gearbox) and it waits for another gear. Thrill Drive 2 takes MT when the
+    lever is held up as the car is confirmed. The Logitech shifter on a Logitech wheel is bound
+    by itself: gears 1-6 are buttons 13-18 (reverse 12 is not used).
 - **SDL2 frontend** (`frontend_sdl.c`):
   - The main thread handles the window, events and vsync presentation. The window is 512×384,
     scaled 2× by default and resizable; F11 toggles fullscreen.
@@ -986,6 +1025,17 @@ the game's scene with every object moved to where it is at that moment, between 
   matrix only if its 12 words are 0 or floats between 1e-19 and 1e12 (`matrix_like`): TD2's 2D
   pictures in the lists have `05` bytes. With less than half of the objects paired (a cut, a new
   screen), the frame is shown as it is.
+  - **Renamed objects** (`pair_renamed`): a model can change its name between two frames, as
+    GTI Club 2's traffic changes its level of detail coming closer (at frame 336 of a logged
+    race a car's four wheels `380005ad` became `380005aa`, and its part `380005ac` five parts
+    `38000597`–`3800059a`, `380005ab` sharing its matrix). Unpaired, they stayed where the game
+    frame puts them while the rest of the car moved on: a jump of a frame's motion, about a metre
+    for a car coming the other way (the user saw the traffic "glitch by a few centimetres", gone
+    with FRAME RATE ORIGINAL). The leftovers of f are now paired with the leftovers of p of the
+    same command byte, by position (within 2 units) and orientation (`turn2` under 0.1), each
+    carried by the motion of its three nearest paired objects (the rest of the car), the closest
+    pairs first; one still left takes an object of p at its very matrix (within 0.05: a split
+    part). Only the leftovers are scanned, a few a frame. Not across a cut.
 - **When** (`schedule`): the moment shown runs behind the game by D, the game's frame interval
   (smoothed) plus one vsync plus 4 ms, so both ends of a stretch are known before it is shown and
   the pictures are drawn before their time. The vsync: the frontend takes the lists once a vsync,
@@ -1627,6 +1677,12 @@ are loaded through `SDL_GL_GetProcAddress`, so nothing new is linked.
   in the race and in RACE RESULT, on the GPU renderer only. A log of the case showed it at the
   START GAME (and at two other targets later). The check runs only when a page becomes dirty
   and some target is pending.
+  - The copy goes over the pages the CPU wrote in the target's rows, uploaded first: only the
+    target's rectangle is the GPU's. It used to mark those pages clean instead, which was right
+    when a copy came only at a texture use (its own pages just uploaded), but a CPU write next to
+    a target then dropped the texture written before it beside the target: Thrill Drive 2's
+    street lights had black round halos on the GPU renderer. A 2D blit into the VRAM copy does
+    the same (it marked its whole rows clean): the halos still came and went on a few lights.
 - A depth texture belongs to an aux buffer and is shared by the targets using it, so a clear
   through one reaches the others. It is as wide as the widest of them: when a wider target
   binds it, it is made again at that size and cleared, and the others attach the new one. OpenGL
