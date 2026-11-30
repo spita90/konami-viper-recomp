@@ -19,6 +19,10 @@ version can change the build, the profiles or the command-line options.
   through the system's driver (Linux), else, on macOS, where no wheel has one, straight over
   HID with the wheel's own protocol: Logitech HID++ (G920, G923 Xbox; checked on a G920) and
   the Logitech classic protocol (G25, G27, G29, DFGT...; not checked yet).
+- Linux: a Logitech wheel whose kernel force feedback does not start (the G920 and the G923
+  for Xbox on kernel 7.3) is driven over HID as on macOS. `70-viper-wheels.rules`, in the
+  Linux package, gives the wheel's `/dev/hidraw` node to the user; without it TEST FFB says
+  NO HID PERMISSION.
 - A wheel plugged in works at once: the steering (full lock at 30%, about 270 degrees on a 900
   degree wheel), the pedals (accelerator, brake, the clutch as the handbrake), the D-pad on the
   menus and the selections, and a Logitech wheel's paddles as the shifts, each bound by itself

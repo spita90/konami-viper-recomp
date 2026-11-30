@@ -457,6 +457,12 @@ The modules use the PowerOpen/AIX ABI: function pointers are descriptors `{code,
         `11 08 xx 80 00 00 00` (0x80 = no force), `13 00…` to stop. Not checked on a wheel.
       - The direction detection pushes one way and then the other and reads both movements, so
         a wheel already at one end still tells, and it ends about where it started.
+      Linux takes the same path when the kernel's driver gives no force feedback (kernel 7.3:
+      hid-logitech-hidpp's initialization times out on the G920 and the G923 Xbox, errno -110).
+      `SDL_hid` opens the wheel's `/dev/hidraw` node, root's on most distributions:
+      `dist/70-viper-wheels.rules` (in the Linux package) tags the Logitech wheels' nodes
+      `uaccess`, and without it `hid_begin` reports NO HID PERMISSION (an `access()` check on
+      the failed open only) and logs the rule's name once.
   - **K056230 LANC** (registers and 8 KB of RAM, needed by the boot self-test);
   - 16552 UART (output goes to the log);
   - serial port at `0xFF300000`;

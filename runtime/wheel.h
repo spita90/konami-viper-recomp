@@ -50,9 +50,9 @@ void wheel_set_deadzone(int percent);
 void wheel_pedal_cal_begin(void);
 int wheel_pedal_cal_active(void);
 int wheel_pedal_cal_end(int keep);
-/* pedal 0 accelerator, 1 brake, 2 handbrake: 0 if it has no axis; *now and *far from rest, in
+/* pedal 0 accelerator, 1 brake, 2 handbrake: 0 if it has no axis; *now and *farthest from rest, in
  * parts of the whole axis (0..1) */
-int wheel_pedal_cal_state(int pedal, double *now, double *far);
+int wheel_pedal_cal_state(int pedal, double *now, double *farthest);
 int wheel_pedal_cal_min(void);                  /* the travel a pedal needs to be taken, percent of the axis */
 
 /* the bindings, for the menu */

@@ -31,7 +31,7 @@ void wheel_set_deadzone(int percent) { (void)percent; }
 void wheel_pedal_cal_begin(void) {}
 int wheel_pedal_cal_active(void) { return 0; }
 int wheel_pedal_cal_end(int keep) { (void)keep; return 0; }
-int wheel_pedal_cal_state(int pedal, double *now, double *far) { (void)pedal; *now = *far = 0; return 0; }
+int wheel_pedal_cal_state(int pedal, double *now, double *farthest) { (void)pedal; *now = *farthest = 0; return 0; }
 int wheel_pedal_cal_min(void) { return 15; }
 const char *wheel_action_name(int action, int lang) { (void)action; (void)lang; return ""; }
 int wheel_bind_count(int action) { (void)action; return 0; }

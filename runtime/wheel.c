@@ -1410,12 +1410,12 @@ int wheel_pedal_cal_active(void) { return g_pcal; }
 
 /* for the calibration's screen: the pedal's first axis binding, how far from rest it is now and
  * the farthest it went, in parts of the whole axis (0..1) */
-int wheel_pedal_cal_state(int pedal, double *now, double *far) {
+int wheel_pedal_cal_state(int pedal, double *now, double *farthest) {
     for (int i = 0; i < g_nbind[ACT_GAS + pedal]; i++) {
         const Bind *b = pcal_axis(pedal, i);
         if (!b) continue;
         *now = fmin(fabs(g_dev[b->di].axis[b->code] - g_pcal_rest[pedal][i]) / 2, 1);
-        *far = fmin(fabs(g_pcal_far[pedal][i] - g_pcal_rest[pedal][i]) / 2, 1);
+        *farthest = fmin(fabs(g_pcal_far[pedal][i] - g_pcal_rest[pedal][i]) / 2, 1);
         return 1;
     }
     return 0;
