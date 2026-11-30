@@ -1128,6 +1128,10 @@ int frontend_run(int scale, int scale_explicit) {
             int oh = th > 768 ? 768 : th, ow = (int)((long)tw * oh / th);
             if (overlay_drawn) memset(frame, 0, (size_t)ow * oh * 4);
             overlay_drawn = g_enhanced && last_frame && enh_draw_overlay_layer(frame, ow, oh);
+            if (!g_enhanced && enh_turbo()) {       /* the classic mode's boot check: black */
+                for (size_t i = 0; i < (size_t)ow * oh; i++) frame[i] = 0xff000000u;
+                overlay_drawn = 1;
+            }
 #ifdef VIPER_MOBILE
             if (g_touch) {
                 int nq = touch_quads(win, g_ui_quads, MAX_UI_QUADS), aw, ah;
@@ -1153,6 +1157,7 @@ int frontend_run(int scale, int scale_explicit) {
         if (fresh || (g_enhanced && last_frame)) {
             memcpy(frame, raw, (size_t)tw * th * 4);
             enh_draw_overlay(frame, tw, th);
+            if (!g_enhanced && enh_turbo()) memset(frame, 0, (size_t)tw * th * 4);   /* the classic mode's boot check */
             SDL_UpdateTexture(tex, NULL, frame, tw * 4);
         }
 #ifdef VIPER_MOBILE

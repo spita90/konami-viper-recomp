@@ -296,11 +296,28 @@ static void calibration_nvram_set(const char *nvsave) {
     if ((f = fopen(nvsave, "wb"))) { fwrite(nv, 1, sizeof nv, f); fclose(f); }
 }
 
+/* a calibration without a script (the game takes the controls at every boot) only writes its
+ * nvram_set into a copy of the starting NVRAM */
+static int copy_file(const char *from, const char *to) {
+    static uint8_t buf[0x2000];
+    FILE *f = fopen(from, "rb");
+    if (!f) return -1;
+    size_t n = fread(buf, 1, sizeof buf, f);
+    fclose(f);
+    if (!(f = fopen(to, "wb"))) return -1;
+    int ok = fwrite(buf, 1, n, f) == n;
+    return fclose(f) == 0 && ok ? 0 : -1;
+}
+
 static int run_first_time_calibration(const char *self, const char *work, const char *nvram, const char *nvsave) {
     if (!k_calibration_script) return 0;
-    fprintf(stderr, "first run: calibrating steering and pedals in TEST MODE (a few seconds)...\n");
-    if (run_scripted_pass("calibration", k_calibration_script, GAME_CALIBRATION_SECONDS, self, work, nvram, nvsave,
-                          beside_exe(GAME_FIRST_RUN_LOG))) return -1;
+    if (!k_calibration_script[0]) {
+        if (copy_file(nvram, nvsave)) return -1;
+    } else {
+        fprintf(stderr, "first run: calibrating steering and pedals in TEST MODE (a few seconds)...\n");
+        if (run_scripted_pass("calibration", k_calibration_script, GAME_CALIBRATION_SECONDS, self, work, nvram, nvsave,
+                              beside_exe(GAME_FIRST_RUN_LOG))) return -1;
+    }
     calibration_nvram_set(nvsave);
     fprintf(stderr, "calibration saved to %s\n", nvsave);
     return 0;

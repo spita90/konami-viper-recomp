@@ -137,14 +137,17 @@ def font_config(font):
     if not font:
         return ["#define GAME_ENH_FONT_FILE NULL", "#define GAME_ENH_FONT_PAGES {0}", "#define GAME_ENH_FONT_W 0",
                 "#define GAME_ENH_FONT_PAGE_H 0", "#define GAME_ENH_FONT_FLIP 0", "#define GAME_ENH_FONT_SIZES {{0}}",
-                "#define GAME_ENH_FONT_ROWS {{-1}}"]
+                "#define GAME_ENH_FONT_ROWS {{-1}}", "#define GAME_ENH_FONT_VRAM 0", "#define GAME_ENH_FONT_VRAM_CRC 0"]
     sizes, rows = [], []
     for k, name in enumerate(('large', 'medium', 'small')):
         z = font['sizes'][name]
         sizes.append(f"{{{z['cell'][0]}, {z['cell'][1]}, {z.get('scale', 1.0)}f}}")
         rows += [f"{{{k}, {y}, {c_str(chars)}}}" for y, chars in z['rows']]
-    return [f"#define GAME_ENH_FONT_FILE {c_str(font['file'])}",
-            "#define GAME_ENH_FONT_PAGES {" + ", ".join(f"0x{int(o, 16):x}" for o in font['pages']) + "}",
+    vram = font.get('vram')         # an AI44 texture copied from the VRAM once loaded (Code One Dispatch)
+    return [f"#define GAME_ENH_FONT_FILE {'NULL' if vram else c_str(font['file'])}",
+            "#define GAME_ENH_FONT_PAGES {" + ", ".join(f"0x{int(o, 16):x}" for o in font.get('pages', ['0'])) + "}",
+            f"#define GAME_ENH_FONT_VRAM 0x{int(vram['addr'], 16) if vram else 0:x}",
+            f"#define GAME_ENH_FONT_VRAM_CRC 0x{int(vram['crc'], 16) if vram else 0:x}u",
             f"#define GAME_ENH_FONT_W {font['width']}", f"#define GAME_ENH_FONT_PAGE_H {font['page_height']}",
             # pages stored bottom row first (Xtrial Racing): turned upright once when loaded
             f"#define GAME_ENH_FONT_FLIP {1 if font.get('flip') else 0}",
@@ -288,8 +291,8 @@ def write_config_header(g, out):
     rel = lambda p: os.path.relpath(p, BINDIR).replace(os.sep, '/')
     inp = g['inputs']
     cal = g.get('calibration') or {}
-    if 'script' not in cal:
-        cal = {}
+    if 'script' not in cal and not cal.get('nvram_set'):
+        cal = {}                    # (a calibration may be only its nvram_set: no TEST MODE pass)
     nvo = g.get('nvram_options') or {}
     lines = [
         f"/* generated from games/{g['id']}/game.json */",
@@ -309,7 +312,8 @@ def write_config_header(g, out):
         "#define GAME_INPUT_DEFAULTS {" + ", ".join(f"0x{v:02x}" for v in inp['defaults']) + "}",
         "#define GAME_ANALOG_REST {" + ", ".join(str(v) for v in inp['analog_rest']) + "}",
         f"#define GAME_HAS_HANDBRAKE {1 if inp.get('handbrake') else 0}",
-        f"#define GAME_CALIBRATION_SCRIPT {c_str(cal['script']) if cal else 'NULL'}",
+        f"#define GAME_MOTOR_CHECK {1 if inp.get('motor_check') else 0}",
+        f"#define GAME_CALIBRATION_SCRIPT {c_str(cal.get('script', '')) if cal else 'NULL'}",
         f"#define GAME_CALIBRATION_SECONDS {cal.get('seconds', 0)}",
         # NVRAM bytes written after the calibration (settings TEST MODE cannot change): a value, or
         # [value, mask] for only the mask's bits; {-1} ends
@@ -320,6 +324,7 @@ def write_config_header(g, out):
         # TEST MODE option block of the NVRAM: words from start to the checksum word sum to 0xffff
         f"#define GAME_NVRAM_OPT_START {int(nvo.get('start', '0'), 16)}",
         f"#define GAME_NVRAM_OPT_CSUM {int(nvo.get('checksum', '0'), 16)}",
+        f"#define GAME_NVRAM_OPT_COPY {int(nvo.get('copy', '0'), 16)}",
         # MUSIC/EFFECTS VOLUME bytes and the dump's values: set to 18 at boot while still those (0: none)
         f"#define GAME_NVRAM_VOL_MUSIC 0x{int((nvo.get('volume') or {}).get('music', '0'), 16):x}",
         f"#define GAME_NVRAM_VOL_EFFECTS 0x{int((nvo.get('volume') or {}).get('effects', '0'), 16):x}",
@@ -421,7 +426,9 @@ def write_roms_readmes():
                 lines.append(f"  {''.ljust(w)}  (shared with roms/{', roms/'.join(others)}/: one copy in either folder is enough)")
         lines.append("")
         if d != 'kviper':
-            lines.append("Also needed: roms/kviper/ (941b01.u25, ds2430.u3).")
+            kv = sorted({f['name'] for x in users for f in (load(x)['files'][k] for k in ('bios', 'ds2430'))
+                         if 'kviper' in dirs(f)})
+            lines.append(f"Also needed: roms/kviper/ ({', '.join(kv)}).")
         lines.append("Check with: make check GAME=<id>" if d == 'kviper' else
                      "Check with: " + "; ".join(f"make check GAME={x}" for x in users))
         os.makedirs(os.path.join(ROMS, d), exist_ok=True)

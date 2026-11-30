@@ -1,0 +1,211 @@
+{
+  "inherits": "code1d",
+  "id": "code1db",
+  "version": "Ver 1.16 (ver UAB)",
+  "mame_set": "code1db",
+  "binary": "code1db",
+  "status": "in progress",
+  "files": {
+    "chd": {
+      "name": "922b02.chd",
+      "dir": "code1db",
+      "sha1": "4d288b5dcfab3678af662783e7083a358eee99ce",
+      "sha1_note": "internal CHD SHA1 (chdman info)"
+    },
+    "nvram": {
+      "name": "m48t58_uab.u39",
+      "dir": "code1db",
+      "sha1": "67f9d9239c3e3ef8c967f26c45fa9201981ad848"
+    },
+    "ds2430": {
+      "name": "ds2430_code1d.u3",
+      "dir": "code1db",
+      "sha1": "49bd4e87d48f0404a091a79354bbc09cde739f5c",
+      "sha1_note": "the game's own DS2430 (MAME: BAD_DUMP)"
+    }
+  },
+  "hints": {
+    "game": {
+      "local_indirect": {
+        "0x77ba0": null,
+        "0x77864": {
+          "note": "ver UAD's 0x77ba0 here (the same code, 0x33c lower)",
+          "slots": [
+            "0x778fc",
+            "0x779fc",
+            32
+          ]
+        }
+      }
+    }
+  },
+  "calibration": {
+    "script": "27:3=fd,27.5:3=ff,29:4=fe,29.3:4=ff,29.6:4=fe,29.9:4=ff,30.2:4=fe,30.5:4=ff,30.8:4=fe,31.1:4=ff,31.4:4=fe,31.7:4=ff,32.0:4=fe,32.3:4=ff,32.6:4=fe,32.9:4=ff,33.2:4=fe,33.5:4=ff,33.8:4=fe,34.1:4=ff,35:3=ef,35.3:3=ff,37:4=fe,37.3:4=ff,38:4=fe,38.3:4=ff,39:3=ef,39.3:3=ff,41:4=fe,41.3:4=ff,42:4=fe,42.3:4=ff,43:3=ef,43.3:3=ff",
+    "seconds": 50,
+    "note": "the dump's NVRAM has no book-keeping clock: the boot stops at PLEASE SET THE TIME FOR THE BOOK KEEPING. TEST at 27 s (after the boot's DEVICE CHECK), ACTION nine times to BOOK KEEPING, START; in CLOCK SETUP ACTION twice to SAVE AND EXIT, START; ACTION twice to GAME MODE, START. The steering and the pedals are taken at every boot (DEVICE CHECK), not here",
+    "nvram_set": {
+      "0x110": "0x91"
+    },
+    "nvram_note": "as ver UAD (the dump has 0x34)"
+  },
+  "enhanced": {
+    "blank_strings": [
+      {
+        "addr": "0xae7d8",
+        "text": "FREE PLAY"
+      },
+      {
+        "addr": "0xae848",
+        "text": "PRESS START BUTTON"
+      }
+    ],
+    "hooks": {
+      "game": {
+        "0x5e2b4": null,
+        "0x5e468": null,
+        "0x5df70": "attract",
+        "0x5e1cc": "attract",
+        "0x9da14": null,
+        "0x9d798": null,
+        "0x9d678": "name_index",
+        "0x9d3fc": "name_confirm"
+      }
+    },
+    "game_options": [
+      {
+        "page": "game",
+        "label": [
+          "CODE ONE MODE",
+          "MODALITA CODE ONE"
+        ],
+        "addr": "0x114",
+        "size": 2,
+        "shift": 6,
+        "bits": 3,
+        "min": 0,
+        "max": 7,
+        "values": "difficulty"
+      },
+      {
+        "page": "game",
+        "label": [
+          "NORMAL MODE",
+          "MODALITA NORMALE"
+        ],
+        "addr": "0x114",
+        "size": 1,
+        "shift": 5,
+        "bits": 3,
+        "min": 0,
+        "max": 7,
+        "values": "difficulty"
+      },
+      {
+        "page": "game",
+        "label": [
+          "SPEEDOMETER",
+          "TACHIMETRO"
+        ],
+        "addr": "0x115",
+        "size": 1,
+        "shift": 5,
+        "bits": 1,
+        "min": 0,
+        "max": 1,
+        "values": [
+          [
+            "KMH",
+            "KMH"
+          ],
+          [
+            "MPH",
+            "MPH"
+          ]
+        ]
+      },
+      {
+        "page": "sound",
+        "label": [
+          "ATTRACT SOUND",
+          "SUONO ATTRACT"
+        ],
+        "addr": "0x110",
+        "size": 1,
+        "shift": 1,
+        "bits": 2,
+        "min": 0,
+        "max": 2,
+        "values": [
+          [
+            "ALWAYS",
+            "SEMPRE"
+          ],
+          [
+            "ONE IN FOUR",
+            "UNA SU QUATTRO"
+          ],
+          [
+            "OFF",
+            "MAI"
+          ]
+        ]
+      },
+      {
+        "page": "sound",
+        "label": [
+          "SIREN IN ATTRACT",
+          "SIRENA ATTRACT"
+        ],
+        "addr": "0x110",
+        "size": 1,
+        "shift": 0,
+        "bits": 1,
+        "min": 0,
+        "max": 1,
+        "values": "offon"
+      },
+      {
+        "page": "sound",
+        "label": [
+          "MUSIC IN GAME",
+          "MUSICA IN GIOCO"
+        ],
+        "addr": "0x111",
+        "size": 1,
+        "shift": 7,
+        "bits": 1,
+        "min": 0,
+        "max": 1,
+        "values": "offon"
+      },
+      {
+        "page": "sound",
+        "label": [
+          "SIREN IN GAME",
+          "SIRENA IN GIOCO"
+        ],
+        "addr": "0x111",
+        "size": 1,
+        "shift": 6,
+        "bits": 1,
+        "min": 0,
+        "max": 1,
+        "values": "offon"
+      },
+      {
+        "page": "sound",
+        "label": [
+          "VOLUME",
+          "VOLUME"
+        ],
+        "addr": "0x110",
+        "size": 1,
+        "shift": 3,
+        "bits": 5,
+        "min": 0,
+        "max": 30
+      }
+    ],
+    "game_options_note": "as ver UAD, but GAME OPTIONS has no VIOLENT MODE and SPEED METER DISPLAY is bit 5 of 0x115 (1 MPH); found the same way"
+  }
+}

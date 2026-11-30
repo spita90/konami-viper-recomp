@@ -5,7 +5,7 @@ Note: The TEST MODE calibration flow is the same as Thrill Drive 2 (same script)
 
 Put these files in this folder:
 
-  941a02.chd        SHA1 dd180ad92dd344b38f160e31833077e342cee38d (internal CHD SHA1, see 'chdman info')
+  941a02.chd        SHA1 dd180ad92dd344b38f160e31833077e342cee38d (the CHD's internal SHA1)
   941eaa_nvram.u39  SHA1 92e0ce01049308f459985d466fbfcfac82f34a47
 
 Also needed: roms/kviper/ (941b01.u25, ds2430.u3).

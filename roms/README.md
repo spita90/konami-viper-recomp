@@ -14,6 +14,10 @@ files are generated from the game profiles (`python3 tools/game.py roms-readme`)
 | `thrild2a/` | Thrill Drive 2 (ver AAA, Asia) | `thrild2a` |
 | `gticlub2/` | GTI Club: Corso Italiano / GTI Club 2 / Driving Party (ver JAB, Japan) | `gticlub2` |
 | `gticlub2ea/` | Driving Party: Racing in Italy / GTI Club 2 / GTI Club: Corso Italiano (ver EAA, Europe) | `gticlub2ea` |
+| `xtrial/` | Xtrial Racing (ver JAB, Japan) | `xtrial` |
+| `code1d/` | Code One Dispatch (Ver 1.21, ver UAD, USA) | `code1d` |
+| `code1db/` | Code One Dispatch (Ver 1.16, ver UAB, USA) | `code1db` |
 
-You only need `kviper/` plus the folders of the games you want to build. `thrild2j` and
+You only need `kviper/` plus the folders of the games you want to build (Code One Dispatch has
+its own DS2430 in its folders: from `kviper/` it needs only the BIOS). `thrild2j` and
 `thrild2a` share the same CF card (`a41a02.chd`): one copy in either folder is enough.

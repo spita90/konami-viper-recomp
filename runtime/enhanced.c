@@ -487,6 +487,8 @@ static void nvram_poke_tick(void) {
     }
 }
 
+static void font_from_vram(void);
+
 static void menu_tick(void);
 static void net_tick(void);
 static void scripted_menu(void);
@@ -510,6 +512,7 @@ void enh_on_frame(const uint32_t *buf, int w, int h) {
     scripted_menu();
     nvram_poke_tick();
     text_fix_tick();
+    if (GAME_ENH_FONT_VRAM && !(g_frame & 15)) font_from_vram();     /* until it is there */
     if (g_nextra < 0) parse_extra();
     for (const BlankString *b = k_blank; b->text; b++) blank(b);
     for (int i = 0; i < g_nextra; i++) blank(&g_extra[i]);
@@ -647,6 +650,8 @@ void enh_set_window(const int *r) {
     settings_save();
 }
 
+static void font_build(uint8_t *atlas, int npages);
+
 void enh_init(const char *work, const char *settings) {
     snprintf(g_settings_path, sizeof g_settings_path, "%s", settings);
 #ifdef VIPER_MOBILE
@@ -660,7 +665,7 @@ void enh_init(const char *work, const char *settings) {
     for (int i = 0; k_black_fills[i]; i++) voodoo_add_black_fill(k_black_fills[i]);
     voodoo_set_filtering(enh_filtering());
     const char *file = GAME_ENH_FONT_FILE;
-    if (!file) return;
+    if (!file) return;                      /* none, or one taken from the VRAM (font_from_vram) */
     char path[1024];
     snprintf(path, sizeof path, "%s/fs/%s", work, file);
     int npages = (int)(sizeof k_font_pages / sizeof k_font_pages[0]);
@@ -680,6 +685,12 @@ void enh_init(const char *work, const char *settings) {
             for (int x = 0; x < GAME_ENH_FONT_W; x++) { uint8_t t = a[x]; a[x] = b[x]; b[x] = t; }
         }
 #endif
+    font_build(atlas, npages);
+}
+
+/* the glyphs of each size from the atlas, then the font is there (g_font, last: the frontend's
+ * thread draws with it) */
+static void font_build(uint8_t *atlas, int npages) {
     g_font_h = GAME_ENH_FONT_PAGE_H * npages;
     for (const FontRow *r = k_font_rows; r->size >= 0; r++) {
         const FontSize *fs = &k_font_sizes[r->size];
@@ -700,6 +711,22 @@ void enh_init(const char *work, const char *settings) {
         }
     g_font = atlas;
 }
+
+/* A font the game keeps in the VRAM, not in a file it can be read from (Code One Dispatch: AI44,
+ * the alpha in the high nibble): copied once the game has loaded it, the texture's CRC-32 telling */
+static void font_from_vram(void) {
+    if (g_font) return;
+    uint32_t size;
+    const uint8_t *vram = voodoo_vram(&size);
+    size_t n = (size_t)GAME_ENH_FONT_W * GAME_ENH_FONT_PAGE_H;
+    if (!vram || GAME_ENH_FONT_VRAM + n > size || crc32_buf(vram + GAME_ENH_FONT_VRAM, n) != GAME_ENH_FONT_VRAM_CRC) return;
+    uint8_t *atlas = malloc(n);
+    if (!atlas) return;
+    for (size_t i = 0; i < n; i++) atlas[i] = (uint8_t)((vram[GAME_ENH_FONT_VRAM + i] >> 4) * 17);
+    font_build(atlas, 1);
+    if (g_enh_log) rt_log("enhanced: menu font from the VRAM at %06x\n", GAME_ENH_FONT_VRAM);
+}
+
 
 static int font_px(int z, int v) { return (int)(v * k_font_sizes[z].scale + 0.5f); }
 static int font_height(int z) { return font_px(z, k_font_sizes[z].ch); }
@@ -1041,7 +1068,7 @@ static int main_items(int *items) {
     int n = 0;
     items[n++] = T_START;
     if (modes_list(&ids)) items[n++] = T_EXTRA;
-    items[n++] = T_MULTIPLAYER;
+    if (GAME_NET_HOT_SET_ID) items[n++] = T_MULTIPLAYER;   /* where link play is known (network.hot) */
     items[n++] = T_OPTIONS;
     items[n++] = T_SUPPORT;
 #ifndef VIPER_MOBILE                           /* an iOS app is not quit by itself */
@@ -1107,6 +1134,7 @@ void enh_set_headless(int on) { g_headless = on; }
  * emulation unpaced and muted behind a LOADING screen */
 #define BOOT_TURBO_LIMIT 60          /* emulated seconds: never keep a LOADING screen forever */
 int enh_turbo(void) {
+    if (GAME_MOTOR_CHECK && hw_boot_check_active()) return 1;     /* both modes */
 #ifdef GAME_ENH_HOOK_ATTRACT
     if (!g_enhanced || !g_font) return 0;
     if (g_apply || g_returning) return 1;

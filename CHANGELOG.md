@@ -41,6 +41,16 @@ version can change the build, the profiles or the command-line options.
   four bindings each from any keys and devices, kept in `<executable>_controls.ini` for both
   modes. CONTROLS also has the wheel's force feedback strength, device and direction (with a
   detection), a test, the wheel's range and dead zone.
+- Code One Dispatch (Ver 1.21 UAD and Ver 1.16 UAB), in progress: both boot, run their attract
+  mode and start a mission in the classic mode. The boot's DEVICE CHECK, which turns the wheel
+  with the motor at every start, passes in the background (the player's wheel stays still,
+  the screen black for about 3 s): the game opens on its attract mode. The first run sets the
+  sound options (volume 18, attract sound all the time, sirens and BGM on) and, in ver UAB, the
+  book-keeping clock its NVRAM lacks. Enhanced mode: the menus in the game's font (taken from the
+  VRAM), free play, OPTIONS (difficulties, violence, speedometer in MPH or KM/H, sound), the
+  ranking's name typed on the keyboard, pause,
+  MAIN MENU, widescreen, resolution and frames in between (not yet checked in a window).
+- The main menu shows MULTIPLAYER only for the games with link play (Thrill Drive 2, GTI Club 2).
 - Xtrial Racing (ver JAB), in progress: it boots, runs its attract mode and starts a race in the
   classic mode, with the first-run calibration (steering, K-type motor, pedals, handbrake) and
   NETWORK ID 1 (the dump's cabinet was P2). Its code lives in the RAM mirror at `0x01000000`

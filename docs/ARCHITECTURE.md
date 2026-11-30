@@ -186,6 +186,70 @@ What Xtrial Racing (ver JAB) needs (work in progress: it boots and runs its attr
 - **Repeatable runs:** the attract mode's choices depend on the RTC (the host's clock); with
   `RT_RTC_TIME=<Unix seconds>` two runs give the same frames.
 
+What Code One Dispatch (Ver 1.21 UAD, `code1d`; Ver 1.16 UAB, `code1db`) needs (work in progress:
+both boot, run their attract mode and start a mission, classic):
+- **Layout:** Thrill Drive 2's (kernel at 0, the same modules and load addresses); ver UAB
+  inherits ver UAD's profile and has its own files, among them the game's own DS2430 (MAME:
+  BAD_DUMP), so only the BIOS comes from `kviper/`.
+- **IN2 0x46** (MAME's ports): DIP SW:4 On (bit 0 clear; off, the game stays on a blue screen),
+  SW:2 calibrate the controls on boot, SW:1 memory card check off, bit 6 set.
+- **`gl`:** Thrill Drive 2's command-list dispatcher at other addresses (entry `0x210A8`,
+  32-byte handlers from `0x20720`, continuation `0x21080`); without the hint the first command
+  missed (`0x20EE0`).
+- **Game:** a computed jump (`0x77BA0` in UAD, `0x77864` in UAB) into nine 32-byte blocks the
+  jump-table slicer does not resolve (the table's base and the index come from two objects);
+  the attract's first demo stopped there.
+- **DEVICE CHECK at every boot** (profile `inputs.motor_check`, hw.c): the game ramps the K-type
+  motor's torque every 0.5 s left to the end stop, right to the end stop, back towards the
+  centre, and switches it off (about 4.5-24.5 s); a wheel that does not move ends in DEVICE
+  ERROR / STEERING WHEEL, with SW:2 on or off. Until the motor is first switched off after
+  running, the runtime turns the virtual wheel with it (as `RT_FFB_WHEEL`, section 5) and does
+  not pass the motor to the player's wheel; then the steering goes back where it was. The check
+  takes the steering's ends at the frontend's range (±200) and the pedals' rest, so there is no
+  TEST MODE calibration of the controls. TEST MODE's own motor test (ACTIVE STEERING WHEEL TEST)
+  is not covered. The cabinet's ACTION button is IN4 bit 0 (SHIFT UP's bit in the other games).
+  While the check runs (`hw_boot_check_active`, at most a minute of game time) `enh_turbo` is
+  true in both modes: the boot runs unpaced and muted, and the classic mode shows black (the
+  enhanced mode's LOADING needs the game's font), so the game opens on its attract mode after
+  about 3 s, as the others do.
+- **NVRAM options:** the TEST MODE option block runs from `0xDC` to the checksum word `0x12E`,
+  and the game keeps a copy of it at `+0x1000` (profile `nvram_options.copy`:
+  `hw_nvram_options_fix` writes the block there too). SOUND OPTIONS are all in `0x110`; the
+  port's defaults (volume 18, attract sound ALL THE TIME, the sirens and the BGM on) are `0x91`,
+  the byte TEST MODE saved (UAD's dump has `0x0C`, UAB's `0x34`). The GAME OPTIONS stay the
+  dumps' (UAB's has no VIOLENT MODE and its GAME CONTINUE PERIOD 21 and COURSE RECORD SAVING ON
+  are not the factory's).
+- **First run:** a profile `calibration` may have no script, only `nvram_set`: the starting NVRAM
+  is copied and written (`run_first_time_calibration`), with no TEST MODE pass (UAD). UAB's
+  dump has no book-keeping clock, so its boot stopped at PLEASE SET THE TIME FOR THE BOOK
+  KEEPING: its script sets it (TEST, BOOK KEEPING, CLOCK SETUP, SAVE AND EXIT, GAME MODE, 50 s).
+- **Enhanced mode:** the attract hook is the return of the credit display's message with PRESS
+  START BUTTON (`0x5E180`, UAB `0x5DE3C`; the string block at TOC+`0x30C`, FREE PLAY first),
+  taken in free play (the credits are -1 there), so only while no game is in progress, and the
+  join after the free-play branch of the corner credit display (`0x5E468`, UAB `0x5E1CC`): the
+  rankings show no message, only the corner, and the menu went away there; FREE
+  PLAY (`0x118` bit 7) at every boot; FREE PLAY and PRESS START BUTTON blanked (UAD `0xAEBF8`,
+  `0xAEC68`; UAB `0xAE7D8`, `0xAE848`). gl hooks: Thrill Drive 2's library at other addresses
+  (matched by the code around each of its hooks), the viewport at `0x2940`, the projection slot
+  at `0x3452`; interp's list and FIFO words are at Thrill Drive 2's addresses. MAIN MENU from the
+  pause goes through TEST MODE (GAME MODE is item 11; ACTION is IN4 bit 0, as SHIFT UP there):
+  leaving TEST MODE the game does not run the DEVICE CHECK again. OPTIONS: CODE ONE and NORMAL
+  MODE difficulty, VIOLENCE (UAD), SPEEDOMETER, and the sound options, each found by changing it
+  in TEST MODE and saving (the map is in the profile's `game_options_note`; UAB has no VIOLENT
+  MODE and its SPEED METER is bit 5). Name entry on the keyboard: `0x9D940` takes the
+  character from the steering into r30, written to the state's `+0x25` after `0x9DA14`
+  (name_index, UAB `0x9D678`); r31 at `0x9D798` is the confirmation (name_confirm, UAB
+  `0x9D3FC`: a button, or the accelerator pressed after a release); the wheel is
+  `A`-`Z`, `0`-`9`, `.`, `-`, then `<` DEL and `>` END (no space). Not checked headless (a ranking
+  is hard to reach by script). No link play yet, so the main menu has no MULTIPLAYER
+  (shown only where the profile has `network.hot`; Xtrial loses it too).
+- **Menu font from the VRAM** (profile `font.vram`, `font_from_vram`): the game's font is an AI44
+  texture (alpha in the high nibble) at `0xC900`, 256×128, cells of 24×24, found with
+  `RT_VOODOO_TEXLOG` and `RT_VOODOO_VRAMDUMP` in the attract mode; it is in no file the port can
+  read as it is, so it is copied from the VRAM (the alpha nibble × 17 as A8) once the texture's
+  CRC-32 matches, checked every 16 frames until then (the menu appears with the attract mode,
+  after the boot, when it is long loaded).
+
 ## 2. Boot chain (reverse engineering)
 
 1. **BIOS stage 1** (`0xFFF00100`):

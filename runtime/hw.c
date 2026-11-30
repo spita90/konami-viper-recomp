@@ -176,7 +176,12 @@ int16_t g_analog[4] = GAME_ANALOG_REST;
  * wheel starts to turn; a wheel that never moves ends in "STEERING WHEEL : ERROR".
  * With RT_FFB_WHEEL=1 (set by the first-run calibration) the virtual wheel follows the motor:
  * above a breakaway torque it turns at a speed proportional to the excess torque, up to the end
- * stops. Otherwise the motor is ignored and the frontend alone positions the wheel. */
+ * stops. Otherwise the motor is ignored and the frontend alone positions the wheel.
+ * A game that checks the wheel with the motor at every boot (profile inputs.motor_check: Code One
+ * Dispatch's DEVICE CHECK ramps the torque left, then right, then back to the centre, and switches
+ * the motor off) gets the same virtual wheel until it first switches the motor off after driving
+ * it, the player's wheel left still meanwhile: the check passes in the background, and it measures
+ * the steering's ends at the frontend's range. */
 #define FFB_BREAKAWAY 3          /* lowest torque step that turns the wheel */
 #define FFB_SPEED 60.0           /* ADC position units per second per torque step above it */
 #define FFB_END_STOP 200         /* matches the frontend's steering range */
@@ -184,6 +189,8 @@ static uint8_t g_motor;
 static uint64_t g_motor_t;
 static double g_ffb_pos;
 static int g_ffb_wheel = -1;
+static int g_motor_check = GAME_MOTOR_CHECK;    /* 1 until the boot check ends, 2 once the motor ran */
+static int16_t g_check_rest;                    /* the steering before it: back there after */
 
 static void ffb_update(void) {
     uint64_t now = rt_now();
@@ -191,7 +198,7 @@ static void ffb_update(void) {
     g_motor_t = now;
     if (g_ffb_wheel < 0) g_ffb_wheel = getenv("RT_FFB_WHEEL") != NULL;
     int torque = g_motor & 15;
-    if (!g_ffb_wheel || !(g_motor & 0x80) || torque < FFB_BREAKAWAY) { g_ffb_pos = g_analog[0]; return; }
+    if (!(g_ffb_wheel || g_motor_check) || !(g_motor & 0x80) || torque < FFB_BREAKAWAY) { g_ffb_pos = g_analog[0]; return; }
     double v = (torque - FFB_BREAKAWAY + 1) * FFB_SPEED * dt;
     g_ffb_pos += (g_motor & 0x10) ? v : -v;
     if (g_ffb_pos > FFB_END_STOP) g_ffb_pos = FFB_END_STOP;
@@ -199,7 +206,20 @@ static void ffb_update(void) {
     g_analog[0] = (int16_t)g_ffb_pos;
 }
 
-static void motor_write(uint8_t v) { ffb_update(); g_motor = v; frontend_set_motor(v); }
+static void motor_write(uint8_t v) {
+    ffb_update();
+    g_motor = v;
+    if (UNLIKELY(g_motor_check)) {
+        if (v & 0x80) { if (g_motor_check == 1) g_check_rest = g_analog[0]; g_motor_check = 2; }
+        else if (g_motor_check == 2) { g_motor_check = 0; g_analog[0] = g_check_rest; rt_log("boot wheel check done\n"); }
+        return;                                 /* the player's wheel stays still */
+    }
+    frontend_set_motor(v);
+}
+
+/* the frontend runs it unpaced and muted, behind a black screen (enh_turbo): the game opens on its
+ * attract mode, as the others do. Never for more than a minute of the game's time */
+int hw_boot_check_active(void) { return g_motor_check && rt_now() < (uint64_t)60 * CPU_HZ; }
 
 static void i2c_done(void *arg) {
     (void)arg;
@@ -694,6 +714,9 @@ void hw_nvram_options_fix(uint8_t *nv) {
     uint16_t cs = (uint16_t)(0xffff - sum);
     nv[GAME_NVRAM_OPT_CSUM] = (uint8_t)(cs >> 8);
     nv[GAME_NVRAM_OPT_CSUM + 1] = (uint8_t)cs;
+    if (GAME_NVRAM_OPT_COPY)            /* a second copy of the block (Code One Dispatch: +0x1000) */
+        memcpy(nv + GAME_NVRAM_OPT_START + GAME_NVRAM_OPT_COPY, nv + GAME_NVRAM_OPT_START,
+               (size_t)(GAME_NVRAM_OPT_CSUM + 2 - GAME_NVRAM_OPT_START));
 }
 
 /* the NVRAM header block (cabinet flags): the big-endian 16-bit words from GAME_ENH_CAB_HDR_START up
