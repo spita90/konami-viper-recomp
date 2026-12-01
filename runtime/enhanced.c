@@ -1117,7 +1117,7 @@ static volatile int g_pcal_open;            /* its screen: 1 feet off the pedals
 static void pcal_close(int keep);
 static const int k_bind_act[] = { ACT_STEER, ACT_STEER_LEFT, ACT_STEER_RIGHT, ACT_GAS, ACT_BRAKE, ACT_HANDBRAKE,
                                    ACT_SHIFT_UP, ACT_SHIFT_DOWN, ACT_GEAR_1, ACT_GEAR_2, ACT_GEAR_3, ACT_GEAR_4,
-                                   ACT_GEAR_5, ACT_GEAR_6, ACT_PAUSE };
+                                   ACT_GEAR_5, ACT_GEAR_6, ACT_START, ACT_PAUSE };
 #define BIND_ACTS ((int)(sizeof k_bind_act / sizeof *k_bind_act))
 #define BIND_ROWS (BIND_ACTS + 2)
 static volatile int g_returning;           /* MAIN MENU from the pause: back to the attract */

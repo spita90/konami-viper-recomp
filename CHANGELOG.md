@@ -7,6 +7,11 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+### Added
+
+- INPUT MAPPING has START (in a race, the view; issue #32), so a wheel other than a G920 or
+  G923 for Xbox can have it on one of its buttons.
+
 ### Fixed
 
 - Windows, NVIDIA, FRAME RATE 60 or 120: the frames in between stuttered, because the driver

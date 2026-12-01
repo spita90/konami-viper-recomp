@@ -559,11 +559,12 @@ The modules use the PowerOpen/AIX ABI: function pointers are descriptors `{code,
   and hat directions of a menu, stay released for the game until let go (A confirming START GAME
   is not also the game's START). A bound steering axis positions the wheel directly, without the
   ramp of the keys and the stick. `<binary>_controls.ini` holds them for both modes. INPUT
-  MAPPING (`k_bind_act` in `enhanced.c`) lists only the driving actions and the pause: START,
-  COIN, TEST, SERVICE and the menus' moves keep their defaults and the file's lines, and are
-  not shown.
-  - **A wheel plugged in is bound by itself** (the devices SDL calls wheels on macOS and Linux, DirectInput's DI8DEVTYPE_DRIVING on
-    Windows; a G920 is one there only with Logitech G HUB, which takes it out of Xbox mode), each
+  MAPPING (`k_bind_act` in `enhanced.c`) lists the driving actions, START (issue #32: the view
+  in a race, on a wheel's button) and the pause: COIN, TEST, SERVICE and the menus' moves keep
+  their defaults and the file's lines, and are not shown.
+  - **A wheel plugged in is bound by itself** (the devices SDL calls wheels on macOS and Linux,
+    DirectInput's DI8DEVTYPE_DRIVING on Windows; a G920 is one there only with Logitech G HUB,
+    which takes it out of Xbox mode), each
     action only while it has nothing but keys, and saved: the steering is its first axis, full
     lock at 30% (`WHEEL_DEFAULT_RANGE`: about 270 degrees in all on a 900 degree wheel; at 100%
     a G920 needed half a turn and more each way, and the selections much turning); the pedals

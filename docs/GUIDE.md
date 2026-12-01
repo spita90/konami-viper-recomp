@@ -213,8 +213,8 @@ through SDL. Gamepads keep the layout above (and their rumble).
 
 - **INPUT MAPPING** (OPTIONS → CONTROLS, or the pause menu's CONTROLS) lists the driving
   actions: the steering axis, steer left and right, accelerator, brake, handbrake, shift up and
-  down, GEAR 1 to 6, and the pause. START, COIN, TEST, SERVICE and the menus keep the keys of
-  the table above (and A, B and the D-pad on a G920 or G923 for Xbox). Enter on an action waits
+  down, GEAR 1 to 6, START (in a race, the view) and the pause. COIN, TEST, SERVICE and the menus
+  keep the keys of the table above (and A, B and the D-pad on a G920 or G923 for Xbox). Enter on an action waits
   ten seconds for a key, a button, a hat direction or an axis and adds it; Left removes the last
   one; Esc cancels. Each action takes up to four bindings, from any devices: the keyboard and a
   wheel together, two shifters, and so on. RESET TO DEFAULTS brings back the keys of the table
