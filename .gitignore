@@ -21,6 +21,9 @@ roms/**
 /td2a
 /gticlub2
 /gticlub2ea
+/xtrial
+/code1d
+/code1db
 /*_p2p
 *.exe
 *_nvram.bin*
@@ -34,4 +37,5 @@ dispatch_miss.txt
 .DS_Store
 __pycache__/
 /*_settings.ini
+/*_controls.ini
 .vscode/settings.json

@@ -126,6 +126,28 @@ The files are checked by their SHA1 before the build; the list is in the
 | Fullscreen                                             | F11                                           | —                    |
 | Quit                                                   | Esc (enhanced: Esc in the main menu, or QUIT) | Guide, as Esc        |
 
+Steering wheels, pedals, shifters and any other USB game device work too, with the games' own
+force feedback on the wheel and the driving controls free to bind (OPTIONS → CONTROLS → INPUT
+MAPPING). A wheel works as soon as it is plugged in. Tested with a Logitech G920 on Windows,
+macOS and Linux: steering, pedals, paddles, buttons and force feedback.
+
+- **Windows:** the Logitech G920 and G923 for Xbox need
+  [Logitech G HUB](https://www.logitechg.com/innovation/g-hub.html) installed. Without it the
+  wheel stays in Xbox mode, and Windows sees it as a gamepad, not as a wheel.
+- **Linux:** the force feedback goes through the kernel's driver of the wheel, with nothing to
+  install. It depends on the kernel: on 7.3 the G920's and the G923 for Xbox's does not start,
+  and the ports then drive the motor themselves. For that they need `70-viper-wheels.rules` (in
+  the Linux package; `dist/` in the repository): if TEST FFB says NO HID PERMISSION, install it
+  once, then unplug the wheel and plug it in again:
+
+  ```sh
+  sudo cp 70-viper-wheels.rules /etc/udev/rules.d/
+  sudo udevadm control --reload && sudo udevadm trigger
+  ```
+- **macOS:** the force feedback covers the Logitech wheels for now.
+
+More in the [guide](docs/GUIDE.md#steering-wheels-and-force-feedback).
+
 ## Extra modes
 
 EXTRA in the main menu (enhanced mode) starts a race with different rules, in every version:

@@ -267,11 +267,33 @@ def system_has_sdl2(name='libSDL2-2.0.so.0'):
     return any(os.path.exists(os.path.join(d, name)) for d in dirs)
 
 
+# Windows: a file just made is held for a moment by whoever opens it next (the antivirus scanning
+# it), and removing, replacing or renaming it meanwhile fails with access denied, each time on
+# another file. Such a failure is tried again, after a pause, a few times; any other at once.
+TRIES = 3
+DENIED = ('accessdenied', 'access is denied', 'permissiondenied', 'permission denied',
+          'unable to rename temporary')
+
+
+def retry(fn, *args):
+    for k in range(TRIES):
+        try:
+            return fn(*args)
+        except PermissionError:
+            if k == TRIES - 1:
+                raise
+            time.sleep(0.5 * (k + 1))
+
+
 def run(cmd, env):
-    r = subprocess.run(cmd, env=env, capture_output=True, text=True)
-    if r.returncode:
-        raise RuntimeError(' '.join(cmd) + '\n' + r.stdout + r.stderr)
-    return r
+    for k in range(TRIES):
+        r = subprocess.run(cmd, env=env, capture_output=True, text=True)
+        if not r.returncode:
+            return r
+        if k == TRIES - 1 or not any(s in (r.stdout + r.stderr).lower() for s in DENIED):
+            break
+        time.sleep(0.5 * (k + 1))
+    raise RuntimeError(' '.join(cmd) + '\n' + r.stdout + r.stderr)
 
 
 class Compiler:
@@ -323,7 +345,7 @@ class Compiler:
             unit(os.path.join(gen, os.path.basename(f)), self.flags('generated', gen))
 
         if os.path.isdir(build):
-            shutil.rmtree(build)
+            retry(shutil.rmtree, build)
         for _, obj, _ in units:
             os.makedirs(os.path.dirname(obj), exist_ok=True)
         t0, done = time.time(), 0
@@ -347,7 +369,7 @@ class Compiler:
             libs = libs + ['-Wl,--out-implib,' + os.path.join(build, g['binary'] + '.lib')]
         run(self.cc(True) + ['-s', '-o', exe] + [o for _, o, _ in units] + sdl_link + libs, self.env)
         if sdl_dll:
-            shutil.copyfile(sdl_dll, os.path.join(HOME, os.path.basename(sdl_dll)))
+            retry(shutil.copyfile, sdl_dll, os.path.join(HOME, os.path.basename(sdl_dll)))
         return exe
 
 
@@ -381,9 +403,10 @@ def quietly(fn, *args):
     sys.stdout = out
     try:
         fn(*args)
-    except BaseException:
+    except BaseException as e:
         sys.stdout = stdout
-        log(out.getvalue())
+        if not isinstance(e, PermissionError):      # tried again (retry): its output is not news
+            log(out.getvalue())
         raise
     finally:
         sys.stdout = stdout
@@ -404,18 +427,18 @@ def build_game(g, files, comp, rebuild, span=(0, 1)):
         return exe
     log(f"\n=== {title} ===")
     t0 = time.time()
-    stage(g, files)
+    retry(stage, g, files)
     if os.path.exists(stamp_file):
-        os.remove(stamp_file)
+        retry(os.remove, stamp_file)
     for d in (game.work_dir(g), game.gen_dir(g)):      # nothing left from another version
         if os.path.isdir(d):
-            shutil.rmtree(d)
+            retry(shutil.rmtree, d)
     log('- extracting the game')
     progress(at(0), f"{title}: extracting the game")
-    quietly(extract.main, g['id'])
+    retry(quietly, extract.main, g['id'])
     log('- recompiling the PowerPC code to C')
     progress(at(0.1), f"{title}: recompiling the PowerPC code to C")
-    quietly(recomp.main, g['id'])
+    retry(quietly, recomp.main, g['id'])
     log('- compiling')
     step = [0]      # a line every 2% of the files, not one per file
 
@@ -488,7 +511,7 @@ def main():
     for n, (g, files) in enumerate(ready):
         try:
             built.append(build_game(g, files, comp, a.rebuild, (n / len(ready), (n + 1) / len(ready))))
-        except (RuntimeError, SystemExit) as e:
+        except (RuntimeError, OSError, SystemExit) as e:
             log(f"\n{g['title']}: the build failed.\n{e}")
             sys.exit(1)
     log('\nReady. To play: ' + ', '.join(play_name(b) for b in built) +
@@ -530,10 +553,23 @@ def console_quick_edit(on):
 
 if __name__ == '__main__':
     was_quick_edit = console_quick_edit(False)
+    status = 0
+    # the error is printed here, before the prompt below: printed by Python on the way out, it
+    # would come after it, when the window of a double-click is already closing
     try:
         main()
+    except SystemExit as e:                 # SystemExit('message'): the message, and status 1
+        status = e.code
+        if isinstance(e.code, str):
+            log(f'\n{e.code}')
+            status = 1
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        status = 1
     finally:
         if started_from_explorer() and '--prepare' not in sys.argv[1:]:
             input('\nPress Enter to close this window.')
         if was_quick_edit:
             console_quick_edit(True)
+    sys.exit(status)

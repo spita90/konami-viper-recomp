@@ -363,8 +363,71 @@ static float carried(const Obj *o, const Obj *c, const int *near, int nn, float 
     return best;
 }
 
-/* each object of f paired with one of the same name in p (o->pair, -1 if none); 0 when most of
- * the scene has no pair (a cut, a new screen) */
+/* Objects whose name changed between the two frames: a car's level of detail (GTI Club 2's
+ * traffic: four wheels become four others, a part becomes five sharing its matrix, as it comes
+ * closer). Unpaired, they stayed where the game frame puts them while the rest of the car moved
+ * on, a jump of a frame's motion each time (a metre for a car coming the other way). Each
+ * leftover of f is paired with a leftover of p of the same command by where it is and how it
+ * turns, carried by the motion of the paired objects nearest to it (the rest of the car), the
+ * closest pairs first; a leftover still without one takes an object of p with its very matrix
+ * (the parts of a split share it). Only the leftovers are looked at: a few a frame. */
+#define RENAMED_DIST 2.0f                   /* units, after the carry */
+#define RENAMED_TURN 0.1f                   /* turn2: about the same orientation and scale */
+#define SHARED_DIST 0.05f                   /* units: the same matrix */
+#define RENAMED_NEAR 3                      /* paired objects whose motion carries a leftover */
+static size_t pair_renamed(Frame *p, Frame *f, size_t na) {
+    size_t nf = 0, np = 0, nc = 0, paired = 0;
+    for (size_t i = 0; i < f->nobj; i++) nf += f->obj[i].pair < 0;
+    for (size_t j = 0; j < p->nobj; j++) np += !p->obj[j].used;
+    if (!nf) return 0;
+    g_cand = grow(g_cand, &g_cap_cand, nf * (np + p->nobj) + 1, sizeof *g_cand);
+    for (int share = 0; share < 2; share++) {
+        nc = 0;
+        for (size_t i = 0; i < f->nobj; i++) {
+            const Obj *o = &f->obj[i];
+            if (o->pair >= 0) continue;
+            /* the nearest paired objects, as anchors after the frame's own */
+            int idx[RENAMED_NEAR], nn = 0;
+            float nd[RENAMED_NEAR];
+            size_t near[RENAMED_NEAR];
+            for (size_t j = 0; j < f->nobj; j++) {
+                const Obj *q = &f->obj[j];
+                if (q->pair < 0) continue;
+                float d = dist2(q->m, o->m);
+                int at = nn < RENAMED_NEAR ? nn++ : RENAMED_NEAR;
+                while (at > 0 && nd[at - 1] > d) { if (at < RENAMED_NEAR) { nd[at] = nd[at - 1]; near[at] = near[at - 1]; } at--; }
+                if (at < RENAMED_NEAR) { nd[at] = d; near[at] = j; }
+            }
+            size_t n = na;
+            for (int k = 0; k < nn; k++) {
+                size_t before = n;
+                add_anchor(&p->obj[f->obj[near[k]].pair], &f->obj[near[k]], &n);
+                if (n > before) idx[n - 1 - na] = (int)(n - 1);
+            }
+            int ni = (int)(n - na);
+            for (size_t j = 0; j < p->nobj; j++) {
+                const Obj *c = &p->obj[j];
+                if ((c->key >> 24) != (o->key >> 24) || (!share && c->used)) continue;
+                float pos, cost = carried(o, c, idx, ni, &pos);
+                if (share ? pos < SHARED_DIST * SHARED_DIST && cost - pos < RENAMED_TURN
+                          : pos < RENAMED_DIST * RENAMED_DIST && cost - pos < RENAMED_TURN)
+                    g_cand[nc++] = (Cand){ cost, (int)i, (int)j };
+            }
+        }
+        if (nc > 1) qsort(g_cand, nc, sizeof *g_cand, cmp_cand);
+        for (size_t k = 0; k < nc; k++) {
+            Obj *o = &f->obj[g_cand[k].i], *c = &p->obj[g_cand[k].j];
+            if (o->pair >= 0 || (!share && c->used)) continue;
+            o->pair = g_cand[k].j;
+            c->used = 1;
+            paired++;
+        }
+    }
+    return paired;
+}
+
+/* each object of f paired with one of the same name in p (o->pair, -1 if none), then the renamed
+ * ones; 0 when most of the scene has no pair (a cut, a new screen) */
 static int pair_objects(Frame *p, Frame *f) {
     g_kp = by_key(p, g_kp, &g_cap_kp);
     g_kf = by_key(f, g_kf, &g_cap_kf);
@@ -411,6 +474,7 @@ static int pair_objects(Frame *p, Frame *f) {
             }
             a = ea; b = eb;
         }
+    if (paired * 2 >= f->nobj) paired += pair_renamed(p, f, na);    /* not across a cut */
     if (g_log > 2) rt_log("interp: frame %u: %zu objects, %zu paired, %zu anchors\n", g_frames, f->nobj, paired, na);
     return f->nobj > 0 && paired * 2 >= f->nobj;
 }

@@ -209,7 +209,7 @@ layout(location = 0, index = 1) out vec4 o_prefog;
 // record layout (voodoo_gpu.h)
 const int T_AX = 0, T_AY = 1, T_START = 2, T_DX = 7, T_DY = 12, T_STARTW = 17, T_DWDX = 19, T_DWDY = 21,
 	T_STATE = 23, T_FLAGS = 24, T_LODBASE0 = 25, T_LODBASE1 = 26, T_TEX0 = 27, T_TEX1 = 36;
-const uint TF_STRETCH = 1u, TF_FILL = 2u, TF_BLUR = 4u;
+const uint TF_STRETCH = 1u, TF_FILL = 2u, TF_BLUR = 4u, TF_SOFT = 8u;
 const int S_FBZCP = 0, S_FBZMODE = 1, S_ALPHAMODE = 2, S_FOGMODE = 3, S_TEXMODE0 = 4, S_TEXMODE1 = 5,
 	S_COLOR0 = 6, S_COLOR1 = 7, S_CHROMAKEY = 8, S_FOGCOLOR = 9, S_ZACOLOR = 10, S_STIPPLE = 11, S_ALPHAREF = 12,
 	S_CHROMARANGE = 13, S_CLIP_X = 14, S_CLIP_Y = 15, S_YORIGIN = 16, S_FOG = 17, S_TMUCONFIG = 18, S_BILINEAR = 19,
@@ -520,6 +520,41 @@ void main()
 		return;
 	}
 
+	// widescreen soft focus (soft_margins): the quad's texture coordinates into the off-screen
+	// target, whose pixels are bilinear samples of the frame (the snapshot, read as the blits read
+	// it) through the edge tile's mapping, times the start colour, its start alpha for the blending
+	if ((flags & TF_SOFT) != 0u)
+	{
+		float qxa = uintBitsToFloat(tw(T_DX)), qxb = uintBitsToFloat(tw(T_DX + 1));
+		float qya = uintBitsToFloat(tw(T_DX + 2)), qyb = uintBitsToFloat(tw(T_DX + 3));
+		bool right = p.x >= (u_dispw + M) * N;
+		float pa = uintBitsToFloat(tw(right ? T_DX + 6 : T_DX + 4)), pb = uintBitsToFloat(tw(right ? T_DX + 7 : T_DX + 5));
+		float ra = uintBitsToFloat(tw(T_DX + 8)), rb = uintBitsToFloat(tw(T_DX + 9));
+		float xn = (float(p.x) + 0.5) / float(N) - 0.5 - float(M), rn = (float(p.y) + 0.5) / float(N) - 0.5;
+		float qx = qxa + qxb * xn, qy = qya + qyb * (bit(fbz, 17) ? float(sw(S_YORIGIN)) - rn : rn);
+		ivec2 rows = textureSize(u_blur, 0) / N;
+		vec3 c = vec3(0.0);
+		for (int k = 0; k < 2; k++)
+			for (int j = 0; j < 2; j++)
+			{
+				float fc = pa + pb * (floor(qx) + float(j)), fr = ra + rb * (floor(qy) + float(k));
+				vec3 v = vec3(0.0);
+				for (int b = 0; b < 2; b++)
+					for (int a = 0; a < 2; a++)
+					{
+						int cx = clamp(int(floor(fc)) + a, -M, u_dispw + M - 1), ry = clamp(int(floor(fr)) + b, 0, rows.y - 1);
+						v += texelFetch(u_blur, ivec2((cx + M) * N, ry * N), 0).rgb *
+							(a == 1 ? fract(fc) : 1.0 - fract(fc)) * (b == 1 ? fract(fr) : 1.0 - fract(fr));
+					}
+				c += v * (j == 1 ? fract(qx) : 1.0 - fract(qx)) * (k == 1 ? fract(qy) : 1.0 - fract(qy));
+			}
+		ivec3 s = ivec3(c * 255.0 + 0.5);
+		ivec4 it = clamp(ivec4(ti(T_START), ti(T_START + 1), ti(T_START + 2), ti(T_START + 3)) >> 12, 0, 255);
+		o_color = vec4(to565((s * (it.rgb + 1)) >> 8, fbz, p), float(it.a) / 255.0);
+		gl_FragDepth = 1.0;
+		return;
+	}
+
 	// clipping, on the scaled target as the software renderer's
 	if (bit(fbz, 0))
 	{
@@ -755,7 +790,7 @@ uint pixel(int dx, int dy)
 {
 	// source address of destination pixel (dx, dy) of the copy, then its place in the target
 	int sx = int(u_w[4]) + dx, sy = int(u_w[5]) + int(u_w[6]) * dy;
-	uint a = u_w[2] + uint(sy) * u_w[3] + uint(sx) * 2u - u_w[0];
+	uint a = u_w[2] + uint(sy) * u_w[3] + uint(sx) * 2u - (u_w[0] & 0xffffffu);   // the key's offset
 	uint stride = u_w[1] * 2u;
 	int col = int((a % stride) / 2u), row = int(a / stride);
 	vec3 c = texelFetch(u_src, ivec2((col + u_margin) * u_scale + u_scale / 2, row * u_scale + u_scale / 2), 0).rgb;
@@ -935,7 +970,12 @@ struct executor
 	int tri_rows = 0, overlay_w = 0, overlay_h = 0;
 	uint32_t vram_pages = 0;
 	std::unordered_map<uint32_t, target> targets;       // by colour buffer offset
-	std::unordered_map<uint32_t, GLuint> depths;        // by aux buffer offset
+	// by aux buffer offset, shared by the targets using it (a clear through one reaches the others),
+	// as wide as the widest of them: a narrower one would clip its draws (GL draws only where all
+	// attachments are; Xtrial's aux 0x79FA00 serves 128-pixel reflections, then the 256-pixel soft
+	// focus target)
+	struct depth_tex { GLuint tex = 0; int w = 0, h = 0; };
+	std::unordered_map<uint32_t, depth_tex> depths;
 	int scale = 1, margin = 0, dispw = 512;
 	target *cur = nullptr;
 	uint32_t key = ~0u;
@@ -998,7 +1038,7 @@ void drop_targets()
 		G.DeleteTextures(1, &t.second.color);
 	}
 	for (auto &d : X.depths)
-		G.DeleteTextures(1, &d.second);
+		G.DeleteTextures(1, &d.second.tex);
 	X.targets.clear();
 	X.depths.clear();
 	X.cur = nullptr;
@@ -1032,18 +1072,29 @@ void bind_target(uint32_t color, uint32_t aux, uint32_t rowpixels)
 		GLuint depth = 0;
 		if (aux != ~0u)
 		{
-			GLuint &d = X.depths[aux];
-			if (d == 0)
+			auto &d = X.depths[aux];
+			if (d.tex == 0 || d.w < w || d.h < h)
 			{
+				// new, or a wider target: made again at its size (all of it cleared through this
+				// target), and the other targets using it attach the new one when bound
+				if (d.tex)
+				{
+					G.DeleteTextures(1, &d.tex);
+					for (auto &o : X.targets)
+						if (o.second.aux == aux)
+							o.second.aux = ~0u;
+				}
+				d.w = std::max(d.w, w);
+				d.h = std::max(d.h, h);
 				G.ActiveTexture(GL_TEXTURE4);
-				d = new_texture(GL_DEPTH_COMPONENT32F, w, h, GL_DEPTH_COMPONENT, GL_FLOAT, GL_NEAREST);
-				G.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, d, 0);
+				d.tex = new_texture(GL_DEPTH_COMPONENT32F, d.w, d.h, GL_DEPTH_COMPONENT, GL_FLOAT, GL_NEAREST);
+				G.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, d.tex, 0);
 				G.DepthMask(GL_TRUE);
 				clear_depth();
 				G.Clear(GL_DEPTH_BUFFER_BIT);
 				X.key = ~0u;
 			}
-			depth = d;
+			depth = d.tex;
 		}
 		G.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depth, 0);
 		t.aux = aux;

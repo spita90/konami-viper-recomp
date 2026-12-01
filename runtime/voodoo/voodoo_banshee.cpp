@@ -1729,6 +1729,7 @@ void voodoo_banshee_device::screen_to_screen_blit(u32 srcx, u32 srcy)
 			bt.srcrow[r] = s16(sy0 + y);
 		}
 		bt.filled = g_voodoo_swaps;
+		m_blur_frame_swap = g_voodoo_swaps;
 	}
 
 	// the destination clipped, the source corner moved with it

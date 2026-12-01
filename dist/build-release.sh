@@ -142,6 +142,8 @@ cp -R "$OUT/pyinstaller-dist/viper-setup/." "$DIR/"
 mkdir -p "$DIR/roms"
 cp "$ROOT/dist/README.txt" "$DIR/README.txt"
 cp "$ROOT/LICENSE" "$DIR/LICENSE.txt"
+# Linux: the udev rule that lets the games drive a Logitech wheel's motor over hidraw (README.txt)
+case $PLATFORM in linux-*) cp "$ROOT/dist/70-viper-wheels.rules" "$DIR/" ;; esac
 # RecompLauncher's profile: its setup step runs again when prepare.version changes, so each new
 # version rebuilds the games, as running viper-setup after an update does
 sed "s/\"version\": \"dev\"/\"version\": \"$VERSION\"/" "$ROOT/dist/recomplauncher.json" > "$DIR/recomplauncher.json"

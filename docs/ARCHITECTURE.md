@@ -50,13 +50,19 @@ The profile fields:
   (`app`/`lib`). The load address comes from the game file's directory, so a module needs a
   `base` entry only if the directory's address has to be overridden.
 - **`hints`:** extra entry points and `local_indirect` dispatchers per module (section 4).
+- **`kernel`:** the resident kernel's `entry` (where the BIOS jumps, default `0x10`) and the
+  offset of its `header` (default `0x14`): base, text end, data start, data offset, data length,
+  bss length, TOC. Only Xtrial Racing needs it (below).
 - **`inputs`:** `defaults` (IN0–IN7, including DIP switches), `analog_rest` (AN0–AN3 at rest)
   and `handbrake`.
 - **`calibration`:** the scripted first-run calibration (`RT_INPUT` syntax) and its length in
   emulated seconds, or `null`. `nvram_set` (`{"0xADDR": "0xVALUE"}`) lists NVRAM bytes written
-  after it, for settings TEST MODE cannot change (TD2 JAA's currency) or defaults of the port
-  (GTI Club 2's promotion mode, TD2 EBB's and AAA's attract sound); the option block checksum
-  is then fixed.
+  after it, for settings TEST MODE cannot change (TD2 JAA's currency; English instead of Japanese
+  in TD2 JAA and Xtrial JAB, both modes) or defaults of the port
+  (GTI Club 2's promotion mode, TD2 EBB's and AAA's and Xtrial's attract sound); the option block
+  checksum is then fixed. A value can also be `["0xVALUE", "0xMASK"]`, which writes only the
+  mask's bits: Xtrial's attract sound shares its byte with the music volume. In the generated
+  config, a mask of 0 (a config made before masks existed) means the whole byte.
 - **`nvram_options`:** the TEST MODE option block of the NVRAM, `start` and `checksum` (section
   5a), used by `calibration.nvram_set` and by the enhanced mode.
 - **`enhanced`:** data for the enhanced mode (section 5a), or `null` where it is not
@@ -72,7 +78,10 @@ The profile fields:
   - `font`: the game font for the menus. `file` is in `work/<id>/fs/`. `pages` lists the offsets
     of A8 textures in that file (`width` × `page_height`), stacked vertically into one atlas.
     `sizes.large|medium|small` each give a `cell` grid, a `scale` and `rows` as
-    `[y, characters]`, where a space marks an unused cell;
+    `[y, characters]`, where a space marks an unused cell; `flip: true` for textures stored
+    bottom row first (Xtrial Racing's), turned upright once when the font is loaded;
+  - `menu_side`: `right` puts the attract menu at the lower right instead of the lower left
+    (Xtrial: the demo's timer is on the left);
   - `name_entry`: the rankings' name entry (section 5a). `chars` are the characters of the
     game's wheel from index 0, followed by DEL and END; `index_reg` is the register holding the
     wheel index at the `name_index` hook, `index_field` (optional) a 16-bit copy of it at
@@ -135,6 +144,111 @@ What GTI Club 2 turned out to need:
   50 s later (the motor test), plus HAND BRAKE (rest, pulled fully, released) before SAVE AND
   EXIT. Timing note: the Voodoo produces about 57.5 frames per emulated second, so frame
   numbers from `--frames` are not seconds × 60.
+
+What Xtrial Racing (ver JAB) needs (work in progress: it boots and runs its attract mode, classic):
+- **Everything in the RAM mirror:** the kernel and the modules are linked at `0x01000000` and up
+  (16 MB of RAM mirrored there), not at 0. The kernel's header is at `0x1010`, its entry at
+  `0x2000`; it starts with the MMU off, maps the RAM with BATs and identity TLB entries
+  (`tlbld`), turns translation on and calls `0x0100A060`. The runtime ignores translation (an
+  identity mapping), so the profile's `kernel` field and one fallback are enough: `rt_lookup`
+  tries the other RAM alias on a miss (the entry and the exception vectors are taken at their low
+  addresses).
+- **`gl`:** Thrill Drive 2's command-list dispatcher at `+0x01000000` (entry `0x010211C8`, slots
+  from `0x01020760`, continuation `0x010211A0`).
+- **Compiler:** the game code uses `lswi` (load string immediate) inside functions with switch
+  tables; the slicer now counts only the registers it writes (rD up to NB/4 registers), which
+  resolves the last jump table (`0x0105C3F0`). TD2 and GTI2's generated code is unchanged.
+- **Names:** 112 of the 138 files have no known name yet (`_unk/`); 18 came from the game's
+  strings.
+- **Idle:** the kernel's idle task is a `b .` (about 75% of the CPU in the attract mode, found
+  with `RT_PROFILE`); the recompiler spends the rest of the slice at once there (section 5b,
+  idle loop skipping). Thrill Drive 2's and GTI Club 2's polling loop is not in this game.
+- **NVRAM:** the header block (`0x10`-`0x80`, `GEB4X-JA`, cabinet flags at `0x74` as in GTI
+  Club 2 JAB: K-type motor, handbrake) and the TEST MODE option block (`0x88` to the checksum
+  word `0x128`, Thrill Drive 2's layout). The map of each item is in the profile's
+  `nvram_options` note. The dump is NETWORK ID 2 (the game said P2): set to 1 at boot.
+  LANGUAGE DISPLAY (`0x88` bits 6-7) has ENGLISH and ITALIAN, but ver JAB's TEST MODE does not
+  change it; written into the NVRAM, ENGLISH works (attract texts, INSERT COIN(S)).
+- **Calibration:** the TEST MODE flow of GTI Club 2 JAB (steering centre / left / right, the
+  K-type motor test, accelerator, brake, handbrake), scripted in the profile (141 s).
+- **Enhanced mode:** the attract hook is the free-play branch of the credit display
+  (`0x10B4680`, Thrill Drive 2's code); FREE PLAY (`0x10CA508`) and PRESS START (`0x10D3610`)
+  are blanked (the blanking masks the RAM mirror). The menus use the race HUD's A8 font
+  (`_unk/97092ff9.bin` at `0x380B0`, VRAM `0x84000`: ASCII on a 16x32 grid, stored bottom row
+  first), found with `RT_VOODOO_TEXLOG`/`RT_VOODOO_VRAMDUMP` and a contact sheet of every texture
+  used. The `gl` hooks (projection, viewport) are Thrill Drive 2's, found by
+  matching the code around each hook, and the gl state is at the same low addresses. The game has
+  ENGLISH and ITALIAN: the first-run calibration sets English (`calibration.nvram_set`, both modes,
+  as Thrill Drive 2 JAA), OPTIONS > GAME switches (JAPANESE too). It also sets SOUND IN ATTRACT
+  MODE to ALWAYS (`0x98` bits 5-6 = 0; the dump has ONE IN FOUR), keeping the music volume in the
+  same byte (checked with `--calibrate`: `0x98` 0xB2 → 0x92). Checked headless: menu, OPTIONS pages, START GAME, pause, MAIN MENU (TEST MODE item
+  12), 16:9 at 2X.
+- **Repeatable runs:** the attract mode's choices depend on the RTC (the host's clock); with
+  `RT_RTC_TIME=<Unix seconds>` two runs give the same frames.
+
+What Code One Dispatch (Ver 1.21 UAD, `code1d`; Ver 1.16 UAB, `code1db`) needs (work in progress:
+both boot, run their attract mode and start a mission, classic):
+- **Layout:** Thrill Drive 2's (kernel at 0, the same modules and load addresses); ver UAB
+  inherits ver UAD's profile and has its own files, among them the game's own DS2430 (MAME:
+  BAD_DUMP), so only the BIOS comes from `kviper/`.
+- **IN2 0x46** (MAME's ports): DIP SW:4 On (bit 0 clear; off, the game stays on a blue screen),
+  SW:2 calibrate the controls on boot, SW:1 memory card check off, bit 6 set.
+- **`gl`:** Thrill Drive 2's command-list dispatcher at other addresses (entry `0x210A8`,
+  32-byte handlers from `0x20720`, continuation `0x21080`); without the hint the first command
+  missed (`0x20EE0`).
+- **Game:** a computed jump (`0x77BA0` in UAD, `0x77864` in UAB) into nine 32-byte blocks the
+  jump-table slicer does not resolve (the table's base and the index come from two objects);
+  the attract's first demo stopped there.
+- **DEVICE CHECK at every boot** (profile `inputs.motor_check`, hw.c): the game ramps the K-type
+  motor's torque every 0.5 s left to the end stop, right to the end stop, back towards the
+  centre, and switches it off (about 4.5-24.5 s); a wheel that does not move ends in DEVICE
+  ERROR / STEERING WHEEL, with SW:2 on or off. Until the motor is first switched off after
+  running, the runtime turns the virtual wheel with it (as `RT_FFB_WHEEL`, section 5) and does
+  not pass the motor to the player's wheel; then the steering goes back where it was. The check
+  takes the steering's ends at the frontend's range (±200) and the pedals' rest, so there is no
+  TEST MODE calibration of the controls. TEST MODE's own motor test (ACTIVE STEERING WHEEL TEST)
+  is not covered. The cabinet's ACTION button is IN4 bit 0 (SHIFT UP's bit in the other games).
+  While the check runs (`hw_boot_check_active`, at most a minute of game time) `enh_turbo` is
+  true in both modes: the boot runs unpaced and muted, and the classic mode shows black (the
+  enhanced mode's LOADING needs the game's font), so the game opens on its attract mode after
+  about 3 s, as the others do.
+- **NVRAM options:** the TEST MODE option block runs from `0xDC` to the checksum word `0x12E`,
+  and the game keeps a copy of it at `+0x1000` (profile `nvram_options.copy`:
+  `hw_nvram_options_fix` writes the block there too). SOUND OPTIONS are all in `0x110`; the
+  port's defaults (volume 18, attract sound ALL THE TIME, the sirens and the BGM on) are `0x91`,
+  the byte TEST MODE saved (UAD's dump has `0x0C`, UAB's `0x34`). The GAME OPTIONS stay the
+  dumps' (UAB's has no VIOLENT MODE and its GAME CONTINUE PERIOD 21 and COURSE RECORD SAVING ON
+  are not the factory's).
+- **First run:** a profile `calibration` may have no script, only `nvram_set`: the starting NVRAM
+  is copied and written (`run_first_time_calibration`), with no TEST MODE pass (UAD). UAB's
+  dump has no book-keeping clock, so its boot stopped at PLEASE SET THE TIME FOR THE BOOK
+  KEEPING: its script sets it (TEST, BOOK KEEPING, CLOCK SETUP, SAVE AND EXIT, GAME MODE, 50 s).
+- **Enhanced mode:** the attract hook is the return of the credit display's message with PRESS
+  START BUTTON (`0x5E180`, UAB `0x5DE3C`; the string block at TOC+`0x30C`, FREE PLAY first),
+  taken in free play (the credits are -1 there), so only while no game is in progress, and the
+  join after the free-play branch of the corner credit display (`0x5E468`, UAB `0x5E1CC`): the
+  rankings show no message, only the corner, and the menu went away there; FREE
+  PLAY (`0x118` bit 7) at every boot; FREE PLAY and PRESS START BUTTON blanked (UAD `0xAEBF8`,
+  `0xAEC68`; UAB `0xAE7D8`, `0xAE848`). gl hooks: Thrill Drive 2's library at other addresses
+  (matched by the code around each of its hooks), the viewport at `0x2940`, the projection slot
+  at `0x3452`; interp's list and FIFO words are at Thrill Drive 2's addresses. MAIN MENU from the
+  pause goes through TEST MODE (GAME MODE is item 11; ACTION is IN4 bit 0, as SHIFT UP there):
+  leaving TEST MODE the game does not run the DEVICE CHECK again. OPTIONS: CODE ONE and NORMAL
+  MODE difficulty, VIOLENCE (UAD), SPEEDOMETER, and the sound options, each found by changing it
+  in TEST MODE and saving (the map is in the profile's `game_options_note`; UAB has no VIOLENT
+  MODE and its SPEED METER is bit 5). Name entry on the keyboard: `0x9D940` takes the
+  character from the steering into r30, written to the state's `+0x25` after `0x9DA14`
+  (name_index, UAB `0x9D678`); r31 at `0x9D798` is the confirmation (name_confirm, UAB
+  `0x9D3FC`: a button, or the accelerator pressed after a release); the wheel is
+  `A`-`Z`, `0`-`9`, `.`, `-`, then `<` DEL and `>` END (no space). Not checked headless (a ranking
+  is hard to reach by script). No link play yet, so the main menu has no MULTIPLAYER
+  (shown only where the profile has `network.hot`; Xtrial loses it too).
+- **Menu font from the VRAM** (profile `font.vram`, `font_from_vram`): the game's font is an AI44
+  texture (alpha in the high nibble) at `0xC900`, 256×128, cells of 24×24, found with
+  `RT_VOODOO_TEXLOG` and `RT_VOODOO_VRAMDUMP` in the attract mode; it is in no file the port can
+  read as it is, so it is copied from the VRAM (the alpha nibble × 17 as A8) once the texture's
+  CRC-32 matches, checked every 16 frames until then (the menu appears with the attract mode,
+  after the boot, when it is long loaded).
 
 ## 2. Boot chain (reverse engineering)
 
@@ -307,6 +421,48 @@ The modules use the PowerOpen/AIX ABI: function pointers are descriptors `{code,
       the pad's motor of that side (left: low frequency, right: high frequency), the other at
       35%. Changes are sent at most every 50 ms (a Switch Pro controller over Bluetooth
       disconnects otherwise), stops at once. Off in the menus, the pause, out of focus;
+    - On a steering wheel (Windows, `wheel.c`) the same byte is a DirectInput constant force
+      on the wheel's motor, linear this time: torque / 15 × the strength option, the sign from
+      bit 4 (DirectInput's sign is where the force comes from, so a pull to the right is
+      negative; an option inverts it, and a detection pushes the wheel and watches the steering
+      axis). The effect is on one axis, the one the device flags as its actuator, else the
+      steering binding's axis; the device is taken exclusively in the background for it, and
+      every 500 ms the effect's status is checked and the device taken back if it was lost. A
+      base that is several DirectInput devices of one product name (Fanatec) keeps them all;
+      the motor is tried on the steering device and then on its namesakes, those that report a
+      motor first, and the one on which the effect starts is used;
+    - On macOS and Linux (`wheel.c`, SDL backend) the same force is an SDL haptic constant
+      force (the steering axis direction, autocentre off, gain 100), through the system's force
+      feedback: Linux's kernel drivers (hid-logitech-hidpp, hid-lg4ff, hid-tmff2, hid-fanatec...).
+      - The cabinet's centring spring, on every backend: a force toward the centre in proportion
+        to the game's steering (`FFB_SPRING`, 0.4 of the motor's full torque at full lock, times
+        the strength), added to the motor's and always there, as the spring of the cabinet. With
+        the motor off (the car in the air, in both games) the wheel stayed where it was left. In
+        steps of 1/256, so a wheel at rest sends no new force.
+      macOS has none for the wheels (no maker ships the ForceFeedback plugin: a G920 is a
+      joystick there, `SDL_JoystickIsHaptic` 0), so a wheel without one is driven directly over
+      HID (`SDL_hid`, the protocols of the Linux drivers):
+      - Logitech HID++ 2.0 (G920, G923 Xbox): report 0x11 (20 bytes, device 0xFF, feature,
+        function | software id 1); the answers come as 0x11 or 0x12 (very long, 64 bytes) and
+        the joystick's input reports in between are skipped. The root feature (index 0,
+        function 0) gives the force feedback feature 0x8123's index (11 on a G920: 64 effects,
+        aperture 900 degrees); `RESET_ALL` (0x11) at the start (no spring); the force is a
+        `DOWNLOAD_EFFECT` (0x21): slot (0 = a new one, the answer gives it), constant | autostart
+        (0x80), length 0, delay 0, the force s16 big-endian, no envelope; sent again with the
+        slot for each new level, without waiting for the answer (read and dropped each frame);
+        `DESTROY_EFFECT` (0x41) at the end. Any Logitech wheel that answers the root feature is
+        taken this way, without a list of models. Checked on a G920 on macOS.
+      - Logitech classic (hid-lg4ff: Driving Force, DF Pro, DFGT, G25, G27, G29, MOMO, by product
+        id): 7-byte output reports, autocentre off `F5 00…`, slot 1 constant force
+        `11 08 xx 80 00 00 00` (0x80 = no force), `13 00…` to stop. Not checked on a wheel.
+      - The direction detection pushes one way and then the other and reads both movements, so
+        a wheel already at one end still tells, and it ends about where it started.
+      Linux takes the same path when the kernel's driver gives no force feedback (kernel 7.3:
+      hid-logitech-hidpp's initialization times out on the G920 and the G923 Xbox, errno -110).
+      `SDL_hid` opens the wheel's `/dev/hidraw` node, root's on most distributions:
+      `dist/70-viper-wheels.rules` (in the Linux package) tags the Logitech wheels' nodes
+      `uaccess`, and without it `hid_begin` reports NO HID PERMISSION (an `access()` check on
+      the failed open only) and logs the rule's name once.
   - **K056230 LANC** (registers and 8 KB of RAM, needed by the boot self-test);
   - 16552 UART (output goes to the log);
   - serial port at `0xFF300000`;
@@ -336,6 +492,20 @@ The modules use the PowerOpen/AIX ABI: function pointers are descriptors `{code,
     enhanced mode, 1X and 2X). One thread, 90 s of attract on an M4 Pro: TD2 25.1 → 16.9 s,
     GTI Club 2 21.3 → 14.3 s (1.49×). With 4 workers the M4 Pro is bound elsewhere
     (9.6 → 8.5 s and 9.4 → 9.3 s); a slower CPU gains more.
+  - Xtrial Racing shares none of those combinations, so it has its own 71 entries, 70 of them
+    with their unfiltered variant (about 300 KB of code in every binary). They were measured the
+    same way: 400 s of attract mode and one race each on Oriental, Continental and No.65536,
+    first scripted (full throttle, no steering), then played by hand with `xtrial_stats` (`make
+    EXTRA=-DRT_RASTER_STATS`, the software renderer, the log on stderr). The scripted table
+    covered the races played by hand at 98.1% (Oriental), 96.5% (Continental) and 90.0%
+    (No.65536, a different course at every play). Fourteen more entries bring every session to
+    98.5% or more, 99.00% on average: attract 99.10, Oriental 98.97, Continental 98.59,
+    No.65536 99.35. In
+    RACE SELECT the course follows the wheel position (left, centre, right), so the scripted
+    input holds the wheel to one side until START. Released earlier, the choice goes back to
+    the centre.
+    With one thread, 90 s of attract mode went from 38.5 to 19.2 s (2.0×). The frames are
+    bit-identical: classic 4:3 1X, and enhanced 16:9 with FILTERING DISABLED.
   - `make EXTRA=-DRT_RASTER_STATS` logs, every 1000 swaps, the pixels drawn by each
     combination, sorted, in the table's own format. In normal builds the per-scanline counter
     is not updated, so the render threads no longer write to a shared cache line.
@@ -373,6 +543,64 @@ The modules use the PowerOpen/AIX ABI: function pointers are descriptors `{code,
   - All graphics go through the **Command FIFO** in VRAM, which the game writes through the
     linear framebuffer (BAR1).
 
+- **Bindings** (`wheel.c`): each action (steering axis, steer left/right, accelerator, brake,
+  handbrake, shifter, START, COIN, TEST, SERVICE, pause, the menus' moves) has up to four
+  bindings: keys (SDL scancodes) and buttons, hats and axes of every game device attached: on
+  Windows every DirectInput game device except Xbox pads and vJoy; on macOS and Linux every SDL
+  joystick except the gamepads SDL knows by their layout (Xbox, PlayStation, Switch...), which
+  the gamepad code keeps, with rumble. The phone apps have keys only. A device is remembered as "VID:PID product
+  name" (with its shape, `[A8 B108]`, when several share the name) and found again by that id,
+  else by its name, else by its product with what is bound present. The frontend reads the
+  actions once per loop as held state; the keys of a menu or of the name entry, and the buttons
+  and hat directions of a menu, stay released for the game until let go (A confirming START GAME
+  is not also the game's START). A bound steering axis positions the wheel directly, without the
+  ramp of the keys and the stick. `<binary>_controls.ini` holds them for both modes. INPUT
+  MAPPING (`k_bind_act` in `enhanced.c`) lists only the driving actions and the pause: START,
+  COIN, TEST, SERVICE and the menus' moves keep their defaults and the file's lines, and are
+  not shown.
+  - **A wheel plugged in is bound by itself** (the devices SDL calls wheels on macOS and Linux, DirectInput's DI8DEVTYPE_DRIVING on
+    Windows; a G920 is one there only with Logitech G HUB, which takes it out of Xbox mode), each
+    action only while it has nothing but keys, and saved: the steering is its first axis, full
+    lock at 30% (`WHEEL_DEFAULT_RANGE`: about 270 degrees in all on a 900 degree wheel; at 100%
+    a G920 needed half a turn and more each way, and the selections much turning); the pedals
+    are the first axes after it that rest at one end, half a second after the scan (before,
+    SDL may not have read them): accelerator, brake, and the clutch as the handbrake, pressed
+    away from where they rest (the brake, any binding, is full at 80% of its travel:
+    `BRAKE_GAIN`; the G920's stiff brake needed too hard a press); the D-pad (the first hat) moves through the menus and the
+    selections and steers; a Logitech wheel's paddles shift (buttons 5 and 6: right up, left
+    down); on a Logitech wheel with the Xbox buttons (G920, G923 for Xbox) A is START and the
+    menus' OK, B the menus' back, the menu button the pause (A 0, B 1, X 2, Y 3, menu 6, view 7,
+    Xbox 10, counting from 0). Measured on a G920 on macOS: axes steering, accelerator, brake, clutch, resting at
+    +32767; paddles 4 and 5; the H shifter's gears 1-6 buttons 12-17, reverse 11.
+  - **PEDAL CALIBRATION** (CONTROLS page) opens a screen of its own (enhanced.c, `draw_pcal`):
+    "feet off the pedals, then OK"; that OK takes where the pedal axes rest (the
+    bindings of accelerator, brake and handbrake) and `pcal_track` keeps, while it runs only,
+    the value farthest from rest of each. The screen then asks for each pedal pressed once as
+    far as in the hardest braking and shows a bar per pedal (its first axis binding: where it is,
+    a mark where it went farthest, its name green once taken). OK saves, BACK or Esc cancels.
+    A pedal moved at least 0.3 of the axis (`PCAL_MIN_TRAVEL`) gets `cal rest full` on its binding line, and
+    `axis_value` maps rest..full to 0..1 in place of the whole axis (the same small dead zone
+    at rest, then `BRAKE_GAIN`); one not pressed keeps what it had. For a pedal that does not
+    reach the end of its axis. A binding made again starts uncalibrated.
+  - The wheel selects (course, transmission, Xtrial's colour): a bound steering wheel picks by its
+    position, as on the cabinet (GTI Club 2's MOUNTAIN is full lock left: about 120 degrees at
+    30%); the keys and the pads step through the choices. Stepping with the wheel (a step each
+    time it passed a share of its lock) needed turning, coming back and turning again.
+  - **H shifter** (GEAR 1-6, `gear_shifter` in `frontend_sdl.c`): the cabinets have a sequential
+    lever, so SHIFT UP or SHIFT DOWN is pressed (80 ms, then 80 ms released, one press at a
+    time) until the gear the game has asked for is the one selected, or the game's last. The
+    game's gear is read from the player's car in a race (`modes_player_gear`: the profile's
+    `modes.player_gear`, a byte of the player object, and `modes.gears`): GTI Club 2 `+0x8C`,
+    Thrill Drive 2 `+0x93` (the low byte of the word `+0x90`), 1-5 in both, no reverse (SHIFT
+    DOWN in first does nothing). Found in a race with the manual gearbox, shifting up and down
+    and comparing the object at each press (`RT_DUMP_RAM_EVERY`, `RT_DUMP_RAM_RANGE`); the
+    other copies (GTI Club 2 `+0x8D`, `+0x4AB`, `+0x4AC`; TD2 `+0x97`, `+0x743`, `+0x744`)
+    follow a few frames later, the last being the gear engaged. The versions that inherit the
+    profile have the same object layout. Neutral, out of a race or a game without the field
+    (Xtrial, whose lever leans the truck) press nothing; three presses the game does not take
+    (the automatic gearbox) and it waits for another gear. Thrill Drive 2 takes MT when the
+    lever is held up as the car is confirmed. The Logitech shifter on a Logitech wheel is bound
+    by itself: gears 1-6 are buttons 13-18 (reverse 12 is not used).
 - **SDL2 frontend** (`frontend_sdl.c`):
   - The main thread handles the window, events and vsync presentation. The window is 512×384,
     scaled 2× by default and resizable; F11 toggles fullscreen.
@@ -721,8 +949,20 @@ classic mode is unchanged. Headless runs follow the same default: tests of the c
   - GTI Club 2, transmission (`0x8C010`, steering read at `0x8C024`, EAA `+0x24`): at or below
     −0x2AAA MANUAL, otherwise AUTOMATIC (the default at rest): positions −1 (MT), 0 (AT).
     Thrill Drive 2 takes the transmission with the shift lever, so it needs nothing.
+  - Xtrial Racing: every selection reads the wheel through `0x10B9D18`. It scales the steering
+    (±0x7F80) to −1…1 and keeps the value until it moves by 1/128.
+    - RACE SELECT (`0x10BD770`, hook `0x10BD7AC` after the read): below −2/3 CONTINENTAL,
+      above +2/3 No.65536, ORIENTAL in between. Positions −1, 0, +1.
+    - COLOR SELECT (`0x10BC95C`, hook `0x10BC9A0`): colour `int((x + 1) · 5 · 0.5)`, five zones
+      0.4 wide. Positions −0.8, −0.4, 0, 0.4, 0.8.
+    - CAR SELECT already steps, with its own auto-repeat (`0x10B9C00` left, `0x10B9DD0` right:
+      every 14 to 29 frames, faster as the wheel turns further), so it needs nothing.
+    - The music select takes the shift lever, a digital input, so it needs nothing either.
+    - The profile's `wheel_select` may also hold a `note` key.
   - Checked headless: fixed wheel values give the expected choice on every screen, and each hook
-    fires only on its screen. The key handling needs the SDL frontend.
+    fires only on its screen. The key handling needs the SDL frontend. In Xtrial (enhanced mode,
+    frontend range ±200): −200 picks CONTINENTAL and the first colour, +160 No.65536 and the
+    last, +80 the fourth.
 - **Texts:** English and Italian (`k_text`), chosen by the profile's `language` field. The menus
   switch as soon as the option changes. The fonts have no accented letters, so the Italian texts
   avoid them. A value too wide for its row falls back to the small font.
@@ -758,6 +998,10 @@ classic mode is unchanged. Headless runs follow the same default: tests of the c
   with `RT_IDLE=0` and without; about 40% less CPU time for the game code (enhanced mode, GPU renderer
   at 2X: Thrill Drive 2 7.1 s -> 4.0 s of CPU for 120 s of game). The hint carries the CRC-32 of the
   loop's code: a version whose code differs (or moved) ignores it, with a message from the recompiler.
+- **`b .`:** a branch to itself (Xtrial Racing's kernel idle task waits for an interrupt that
+  way) costs one cycle per pass and checks the budget after each, so the passes always end with
+  the budget at exactly 0: the recompiler sets it to 0 at once, the same state and cycle as
+  running them (checked on Xtrial's attract mode: frames and final registers identical).
 - **The logic steps per frame.** A build with a CPU three times slower (`RECOMP_CYCLE_SCALE=3`)
   runs at 14–19 fps, and the race slows down with it: the lap time advanced 5.3 s in 10 emulated
   seconds. Only the countdown follows real time, because it counts vblanks.
@@ -852,6 +1096,17 @@ the game's scene with every object moved to where it is at that moment, between 
   matrix only if its 12 words are 0 or floats between 1e-19 and 1e12 (`matrix_like`): TD2's 2D
   pictures in the lists have `05` bytes. With less than half of the objects paired (a cut, a new
   screen), the frame is shown as it is.
+  - **Renamed objects** (`pair_renamed`): a model can change its name between two frames, as
+    GTI Club 2's traffic changes its level of detail coming closer (at frame 336 of a logged
+    race a car's four wheels `380005ad` became `380005aa`, and its part `380005ac` five parts
+    `38000597`–`3800059a`, `380005ab` sharing its matrix). Unpaired, they stayed where the game
+    frame puts them while the rest of the car moved on: a jump of a frame's motion, about a metre
+    for a car coming the other way (the user saw the traffic "glitch by a few centimetres", gone
+    with FRAME RATE ORIGINAL). The leftovers of f are now paired with the leftovers of p of the
+    same command byte, by position (within 2 units) and orientation (`turn2` under 0.1), each
+    carried by the motion of its three nearest paired objects (the rest of the car), the closest
+    pairs first; one still left takes an object of p at its very matrix (within 0.05: a split
+    part). Only the leftovers are scanned, a few a frame. Not across a cut.
 - **When** (`schedule`): the moment shown runs behind the game by D, the game's frame interval
   (smoothed) plus one vsync plus 4 ms, so both ends of a stretch are known before it is shown and
   the pictures are drawn before their time. The vsync: the frontend takes the lists once a vsync,
@@ -916,6 +1171,33 @@ the game's scene with every object moved to where it is at that moment, between 
   120, 5.4 at 144, 8.7 at 240; the GPU draws the scene once per frame in between.
 - **Not yet:** Thrill Drive 2 (its gl module is at other addresses, and its off-screen targets
   would need shadows too).
+- **Effects built from the picture** (Xtrial's soft focus, TD2's motion blur) in a frame in
+  between. Target keys carry the shadow bit and slot, and only their low 24 bits are the buffer
+  offset (`TARGET_OFFSET`; the copy shader masks the key too):
+  - A 2D blit takes as its source the target nearest below the address, the shadow one of the
+    current slot first. Before, the first match in the hash table won, and that was the real
+    target: the veil showed the game frame's picture, another scene over the frame in between.
+    A target spans 512 rows of the VRAM and uses 384, so the first rows of the next buffer are in
+    the previous buffer's span too. In the table's order, Xtrial copied pieces of the other buffer,
+    in game frames too: a band of shrunk copies of the scene at the top, only with frames in
+    between on, because the shadow targets changed the table's order.
+  - A texture of a target drawn in an earlier picture is copied from the latest shadow target
+    of that range, of any slot (`gpu_resolve`, `target_info::seq`). The game draws the veil from
+    the target the previous picture built, so the veil of a frame in between is the one before
+    it, as in the game, not the game frame's (wheels doubled where they were then).
+  - The "other triangle of the quad" checks of the soft focus margins and of TD2's blur quads
+    compare `gpu_frame_id()`, the swap count and the run in the sandbox. Before, every frame in
+    between had the swap count of its game frame, so the margins and the blur were skipped.
+  - Checked with `RT_GPU_CAPTURE` at 120 fps through Xtrial's attract mode and INSTRUCTION
+    screen, `tools/gpu_replay.cpp` writing the frames shown: no band, the veil steady. The first
+    pictures of a capture are darker at the margins, because the replay starts without the
+    previous picture's snapshot. Without frames in between, the attract frame is identical.
+  - Xtrial then lost its frames in between all the same (its profile leaves out the
+    `interp_flush` / `interp_swap` hooks, so FRAME RATE is not offered). A truck's wheels,
+    suspension arms and axles share the body's matrix and add local transforms: `09` an offset,
+    `06` a 3×4 matrix, `0a` a scale. The game changes them every frame and `interp.c` does not
+    interpolate them, so the wheels jerked around the trucks. Interpolating them for every object
+    broke the track: the scenery uses `09` too, with world positions.
 - **Pitfalls met:** reading the FIFO read pointer through MMIO in the hook changed the device's
   state (the game crashed later); the PCI interrupt raised by a run reached the guest when the
   flag was cleared before the last packets ran; matrices with a scale interpolated element by
@@ -1060,6 +1342,42 @@ those moments show a motion blur.
   of a quad draws all of it and the second is skipped. Only the widescreen formats use it: at
   4:3, 1X or 2X, the rasterizer draws the quads from the textures, as on the hardware.
 
+**Soft focus** (Xtrial Racing, `soft_tile` / `soft_quad` / `soft_margins` in `voodoo.cpp`,
+`gpu_soft_margins` in `voodoo_gpu.cpp`, `TF_SOFT` in `gpu_gl.cpp`).
+- After each frame the game copies the picture (`0x73E000`) in 128×64 pieces into one texture
+  (`0x22CA00`) with screen-to-screen blits, and after each piece draws it, shrunk, as a tile of
+  an off-screen target (`0x20CA00`): 64×32 tiles making 256×192, then 21.3×10.7 tiles making
+  85×64 in the rows below. It then draws that target back over the whole 4:3 picture as two
+  quads with alpha blending: 256×192 at about 62% (start alpha 158), 85×64 at about 13% (33).
+  The frame, blurred, over itself.
+- Every step samples bilinearly with its own offsets (the tiles map 1.992 frame pixels per target
+  pixel from 0.746 on; the quads 0.497 target pixels per screen pixel from 0.248 on), so the blur
+  is shifted by about 1.2 pixels and scaled by 0.99 against the frame.
+- In widescreen the off-screen target holds only the 4:3 picture, so the quads stop at the 4:3
+  edges. Margins blurred by a plain average of the frame left a visible step at the edges (the
+  shift above), so the margins replay the game's chain instead:
+  - `soft_tile` records each tile (a triangle into an off-screen target, textured with a frame
+    copy of this frame): target pixel → frame column and row, through the piece the blits put in
+    its texture (their column offset and source rows).
+  - `soft_quad` takes a quad as one of those when its texture is a target built from tiles in
+    this frame, after the frame was copied; affine; over the whole 4:3 picture; blending source
+    alpha / one minus source alpha; no depth writes (it tests the depth at the near plane). Its
+    texture coordinates give the target position of every screen pixel; the edge tile on each
+    side gives the frame column of a target pixel (extended past the 4:3 edge), a fit over the
+    tiles the frame row.
+  - The game still draws the quad over the 4:3 picture, unchanged. `soft_margins` draws the
+    margins: the target's pixels as bilinear samples of the full-resolution copy of the frame
+    (`m_blur_frame`, read as the blits read it), sampled bilinearly at the quad's coordinates,
+    times the iterated colour, blended with the iterated alpha, dithered. The target pixels it
+    needs are computed once per quad on a small grid. It runs after the game's triangle is
+    queued: waiting for the renderer before would release the texture state that triangle was
+    set up with.
+  - The GPU renderer does the same per pixel (16 reads of the snapshot of the frame, the one TD2's
+    blur uses), with the depth test off.
+- Checked headless (software, 16:9 1X): every frame identical in the 4:3 centre to the build
+  without it; the left edge's step between columns gone (the jump between the last margin and
+  the first 4:3 column is as large as between neighbouring columns).
+
 ## 5c. Widescreen (enhanced mode, DISPLAY → ASPECT RATIO)
 
 4:3, 16:10, 16:9 or 21:9 (`aspect` 0–3 in the settings file), at 1X and 2X. The picture is
@@ -1100,9 +1418,16 @@ transform, keeps its 4:3 layout in the centre.
 (512 + 2M)·N wide, the same mechanism as the 2X resolution, also at N = 1.
 - Native x maps to (x + M)·N. A clip rectangle that spans the whole picture (left 0, right ≥
   512) is widened to the margins; any other is moved by M.
+- So a fast fill of the whole picture (a clear) fills the margins too. The game's clear colour
+  then shows there wherever nothing else is drawn. Xtrial fills the screen yellow behind the
+  doors before a game; the doors cover the whole 4:3 picture, so it never shows in 4:3. The
+  profile's `enhanced.widescreen.black_fills` lists such colours (RGB, at most 4): in
+  widescreen a whole-picture fast fill of one of them fills black (`add_black_fill`). Checked:
+  the 4:3 centre is identical in every frame, and the margins are black instead of yellow.
 - An untextured triangle spanning exactly x = 0…512 (the fades to a colour) is stretched about
   the centre to the full width, with its x gradients divided by k. The textured full-screen
-  effects stay 4:3, except TD2's motion blur, drawn over the whole picture (section 5b).
+  effects stay 4:3, except TD2's motion blur and Xtrial's soft focus, drawn over the whole
+  picture (section 5b).
 - The emulated cost of a draw is scaled back to the native 4:3 area (`hires_native_pixels`).
 - A front buffer without a scaled target (no triangles since the option changed, or only 2D
   blits) is published enlarged and centred, so the frame size never changes from frame to
@@ -1414,6 +1739,29 @@ are loaded through `SDL_GL_GetProcAddress`, so nothing new is linked.
 - Each colour buffer the game draws into is a render target `(row pixels + 2M) × N` wide and
   `512 × N` high (RGBA8), with its aux buffer as a 32-bit float depth texture. Vertices are placed
   as on the software scaled targets: native x + M, rows following the Y origin, times N.
+- A target the textures read is copied into the VRAM copy lazily, at the first texture use of
+  its range (`gpu_resolve`). A CPU write is newer than whatever was drawn before it, so when a
+  VRAM page first becomes dirty, the targets drawn over it and not yet copied are copied first
+  (`gpu_mark_pages`). Otherwise the texture use uploads the CPU's page and then copies the old
+  picture over it. In Xtrial the attract mode's soft focus target (`0x20CA00`) was copied over
+  the truck textures loaded at the start of a game: the camouflage truck showed a shrunk scene,
+  in the race and in RACE RESULT, on the GPU renderer only. A log of the case showed it at the
+  START GAME (and at two other targets later). The check runs only when a page becomes dirty
+  and some target is pending.
+  - The copy goes over the pages the CPU wrote in the target's rows, uploaded first: only the
+    target's rectangle is the GPU's. It used to mark those pages clean instead, which was right
+    when a copy came only at a texture use (its own pages just uploaded), but a CPU write next to
+    a target then dropped the texture written before it beside the target: Thrill Drive 2's
+    street lights had black round halos on the GPU renderer. A 2D blit into the VRAM copy does
+    the same (it marked its whole rows clean): the halos still came and went on a few lights.
+- A depth texture belongs to an aux buffer and is shared by the targets using it, so a clear
+  through one reaches the others. It is as wide as the widest of them: when a wider target
+  binds it, it is made again at that size and cleared, and the others attach the new one. OpenGL
+  draws only where all of a framebuffer's attachments are, so a depth texture made for a
+  narrower target clipped the wider one's draws. In Xtrial the aux buffer `0x79FA00` serves
+  the reflections (128 pixels a row) and then the soft focus target (256). With the texture
+  made at the first width, the soft focus target lost its right side (from native column
+  `128 + M`). This showed as a dark band at the right of the 4:3 picture.
 - The fragment shader is MAME's pixel pipeline: iterators at the pixel from the start values
   (exact integer arithmetic at 1X; at N > 1 the native position the pixel stands for, as the
   scaled targets), W float and depth (with bias), clipping and stipple (pattern mode), texture
@@ -1863,6 +2211,15 @@ Open:
   executable needs only system DLLs (the Universal CRT, Winsock, IP Helper: Windows 10 or later);
   pthreads and the C++ library are linked in. It is a console program: the log shows in the
   console and can be redirected.
+- `viper-setup` on Windows: the antivirus holds each file just made for a moment, so zig's
+  renames in its cache, the removal of an old build folder or the copy of `SDL2.dll` failed now
+  and then with access denied, each run on another file. `run()` tries a zig command again (up to
+  3 times, 0.5 s and 1 s apart) when its output says access denied, permission denied or "unable
+  to rename temporary"; `retry()` does the same for the Python steps that raise `PermissionError`
+  (staging the files, removing `work/`, `generated/` and `build/`, extract, recomp, the DLL's
+  copy). Any other failure stops at once, so the retries cost nothing when the build works. The
+  errors are printed before the double-click window's "Press Enter" (they used to come after it,
+  from Python's exit).
 - A `make WIN=1` cross-build from macOS with mingw-w64 came first (0.10.0, tested in link play
   on one Windows PC); the package replaced it.
 - Code changes, all under `#ifdef _WIN32`:

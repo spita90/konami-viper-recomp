@@ -2,6 +2,7 @@
  * (enhanced.c, one file per mode). No ROMs: game_config.h comes from a profile. */
 #include "window_state.h"
 #include "../runtime/enhanced.c"
+#include "fixtures/wheel_stubs.h"
 #include <assert.h>
 
 /* what enhanced.c calls outside these tests */
@@ -15,6 +16,7 @@ void nvram_save(void) {}
 void voodoo_set_scale(int n) { (void)n; }
 void voodoo_set_filtering(int n) { (void)n; }
 void voodoo_set_wide(int n) { (void)n; }
+void voodoo_add_black_fill(unsigned rgb) { (void)rgb; }
 unsigned long long voodoo_swap_count(void) { return 0; }
 
 static char g_text[4096];

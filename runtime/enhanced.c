@@ -21,6 +21,7 @@
 #include "runtime.h"
 #include "game_config.h"
 #include "modes.h"
+#include "wheel.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -149,6 +150,9 @@ static void widen_slot(int s, double f) {    /* f: new factor / applied factor *
     STF32(fr, mid - half * f);
     STF32(fr + 4, mid + half * f);
 }
+
+void voodoo_add_black_fill(unsigned rgb);
+static const unsigned k_black_fills[] = GAME_ENH_WIDE_BLACK_FILLS;
 
 static void set_aspect(int a) {              /* the Voodoo margin follows from the next frame */
     if (GAME_ENH_WIDE_VIEWPORT) voodoo_set_wide(k_wide_margin[a]);
@@ -397,8 +401,9 @@ static void parse_extra(void) {
 
 static void blank(const BlankString *b) {
     size_t n = strlen(b->text);
-    if (!n || b->addr + n >= RAM_SIZE) return;
-    if (memcmp(g_ram + b->addr, b->text, n) == 0) g_ram[b->addr] = 0;
+    uint32_t a = b->addr & RAM_MASK;      /* Xtrial's strings are in the RAM mirror (0x01xxxxxx) */
+    if (!n || b->addr >= RAM_LIMIT || a + n >= RAM_SIZE) return;
+    if (memcmp(g_ram + a, b->text, n) == 0) g_ram[a] = 0;
 }
 
 /* Text textures with typos (Thrill Drive 2's Italian "per Tasmissone Maniale"): the profile's
@@ -482,6 +487,8 @@ static void nvram_poke_tick(void) {
     }
 }
 
+static void font_from_vram(void);
+
 static void menu_tick(void);
 static void net_tick(void);
 static void scripted_menu(void);
@@ -505,6 +512,7 @@ void enh_on_frame(const uint32_t *buf, int w, int h) {
     scripted_menu();
     nvram_poke_tick();
     text_fix_tick();
+    if (GAME_ENH_FONT_VRAM && !(g_frame & 15)) font_from_vram();     /* until it is there */
     if (g_nextra < 0) parse_extra();
     for (const BlankString *b = k_blank; b->text; b++) blank(b);
     for (int i = 0; i < g_nextra; i++) blank(&g_extra[i]);
@@ -642,6 +650,8 @@ void enh_set_window(const int *r) {
     settings_save();
 }
 
+static void font_build(uint8_t *atlas, int npages);
+
 void enh_init(const char *work, const char *settings) {
     snprintf(g_settings_path, sizeof g_settings_path, "%s", settings);
 #ifdef VIPER_MOBILE
@@ -652,9 +662,10 @@ void enh_init(const char *work, const char *settings) {
     count_game_options();
     apply_scale();
     set_aspect(g_set.aspect);
+    for (int i = 0; k_black_fills[i]; i++) voodoo_add_black_fill(k_black_fills[i]);
     voodoo_set_filtering(enh_filtering());
     const char *file = GAME_ENH_FONT_FILE;
-    if (!file) return;
+    if (!file) return;                      /* none, or one taken from the VRAM (font_from_vram) */
     char path[1024];
     snprintf(path, sizeof path, "%s/fs/%s", work, file);
     int npages = (int)(sizeof k_font_pages / sizeof k_font_pages[0]);
@@ -666,6 +677,20 @@ void enh_init(const char *work, const char *settings) {
         ok = !fseek(f, (long)k_font_pages[i], SEEK_SET) && fread(atlas + page * i, 1, page, f) == page;
     if (f) fclose(f);
     if (!ok) { rt_log("enhanced: cannot read the menu font from %s\n", path); free(atlas); return; }
+#if GAME_ENH_FONT_FLIP
+    for (int i = 0; i < npages; i++)           /* pages stored bottom row first: turn them upright */
+        for (int y = 0; y < GAME_ENH_FONT_PAGE_H / 2; y++) {
+            uint8_t *a = atlas + page * i + (size_t)y * GAME_ENH_FONT_W;
+            uint8_t *b = atlas + page * i + (size_t)(GAME_ENH_FONT_PAGE_H - 1 - y) * GAME_ENH_FONT_W;
+            for (int x = 0; x < GAME_ENH_FONT_W; x++) { uint8_t t = a[x]; a[x] = b[x]; b[x] = t; }
+        }
+#endif
+    font_build(atlas, npages);
+}
+
+/* the glyphs of each size from the atlas, then the font is there (g_font, last: the frontend's
+ * thread draws with it) */
+static void font_build(uint8_t *atlas, int npages) {
     g_font_h = GAME_ENH_FONT_PAGE_H * npages;
     for (const FontRow *r = k_font_rows; r->size >= 0; r++) {
         const FontSize *fs = &k_font_sizes[r->size];
@@ -686,6 +711,22 @@ void enh_init(const char *work, const char *settings) {
         }
     g_font = atlas;
 }
+
+/* A font the game keeps in the VRAM, not in a file it can be read from (Code One Dispatch: AI44,
+ * the alpha in the high nibble): copied once the game has loaded it, the texture's CRC-32 telling */
+static void font_from_vram(void) {
+    if (g_font) return;
+    uint32_t size;
+    const uint8_t *vram = voodoo_vram(&size);
+    size_t n = (size_t)GAME_ENH_FONT_W * GAME_ENH_FONT_PAGE_H;
+    if (!vram || GAME_ENH_FONT_VRAM + n > size || crc32_buf(vram + GAME_ENH_FONT_VRAM, n) != GAME_ENH_FONT_VRAM_CRC) return;
+    uint8_t *atlas = malloc(n);
+    if (!atlas) return;
+    for (size_t i = 0; i < n; i++) atlas[i] = (uint8_t)((vram[GAME_ENH_FONT_VRAM + i] >> 4) * 17);
+    font_build(atlas, 1);
+    if (g_enh_log) rt_log("enhanced: menu font from the VRAM at %06x\n", GAME_ENH_FONT_VRAM);
+}
+
 
 static int font_px(int z, int v) { return (int)(v * k_font_sizes[z].scale + 0.5f); }
 static int font_height(int z) { return font_px(z, k_font_sizes[z].ch); }
@@ -932,7 +973,11 @@ enum { T_START, T_OPTIONS, T_CREDITS, T_QUIT, T_GAME, T_SOUND, T_DISPLAY, T_BACK
        T_OTHER_VERSION, T_EXTRA, T_OTHER_GAME, T_STICK_RESPONSE, T_CONTROLS, T_RUMBLE, T_FRAME_RATE, T_SUPPORT,
        T_STEERING, T_TOUCH, T_TILT, T_NEARBY_HOST, T_NEARBY_LOOKING, T_GAMES_NEARBY,
        T_LOCAL_DENIED, T_LOCAL_DENIED_HOW, T_GAME_GONE, T_LEAVE, T_CLOSE, T_STAY,
-       T_DISCONNECTED, T_PASTE, T_JOIN_CODE, T_COUNT };
+       T_DISCONNECTED, T_PASTE, T_JOIN_CODE,
+       T_FFB, T_FFB_DEVICE, T_FFB_DIRECTION, T_FFB_TEST, T_FFB_DETECT, T_WHEEL_RANGE, T_WHEEL_DEADZONE, T_MAPPING,
+       T_AUTO, T_NORMAL, T_INVERTED, T_RESET, T_BIND_PRESS, T_BIND_TURN, T_BIND_HINT, T_NO_DEVICES, T_NOT_MOVED,
+       T_DONE, T_PEDAL_CAL, T_PEDALS_NOT_MOVED, T_PCAL_REST, T_PCAL_REST2, T_PCAL_PRESS,
+       T_PCAL_PRESS2, T_PCAL_PRESS3, T_PCAL_TAKEN, T_PCAL_KEYS, T_PCAL_NO_AXIS, T_PCAL_NONE, T_COUNT };
 static const char *const k_text[T_COUNT][2] = {
     { "START GAME", "INIZIA PARTITA" }, { "OPTIONS", "OPZIONI" }, { "CREDITS", "RICONOSCIMENTI" },
     { "QUIT", "ESCI" }, { "GAME", "GIOCO" }, { "SOUND", "AUDIO" }, { "DISPLAY", "SCHERMO" },
@@ -975,6 +1020,26 @@ static const char *const k_text[T_COUNT][2] = {
     { "THE GAME IS NO LONGER NEARBY", "LA PARTITA NON E PIU VICINA" },
     { "LEAVE", "ESCI" }, { "CLOSE", "CHIUDI" }, { "STAY", "RESTA" },
     { "DISCONNECTED", "DISCONNESSO" }, { "PASTE", "INCOLLA" }, { "JOIN", "UNISCITI" },
+    { "WHEEL FORCE FEEDBACK", "FORCE FEEDBACK VOLANTE" }, { "FFB DEVICE", "DISPOSITIVO FFB" },
+    { "FFB DIRECTION", "DIREZIONE FFB" }, { "TEST FFB", "PROVA FFB" },
+    { "DETECT FFB DIRECTION", "RILEVA DIREZIONE FFB" }, { "WHEEL RANGE", "CORSA VOLANTE" },
+    { "WHEEL DEAD ZONE", "ZONA MORTA VOLANTE" }, { "INPUT MAPPING", "MAPPATURA COMANDI" },
+    { "AUTO", "AUTO" }, { "NORMAL", "NORMALE" }, { "INVERTED", "INVERTITA" },
+    { "RESET TO DEFAULTS", "RIPRISTINA PREDEFINITI" },
+    { "PRESS A KEY OR BUTTON, OR MOVE AN AXIS", "PREMI UN TASTO O MUOVI UN ASSE" },
+    { "TURN THE WHEEL TO THE RIGHT", "GIRA IL VOLANTE A DESTRA" },
+    { "ENTER ADDS A BINDING, LEFT REMOVES THE LAST", "INVIO AGGIUNGE, SINISTRA TOGLIE L ULTIMO" },
+    { "NO GAME DEVICE CONNECTED", "NESSUN DISPOSITIVO COLLEGATO" },
+    { "THE WHEEL DID NOT MOVE", "IL VOLANTE NON SI E MOSSO" }, { "DONE", "FATTO" },
+    { "PEDAL CALIBRATION", "CALIBRAZIONE PEDALI" }, { "NO PEDAL PRESSED", "NESSUN PEDALE PREMUTO" },
+    { "TAKE YOUR FEET OFF THE PEDALS,", "TOGLI I PIEDI DAI PEDALI," },
+    { "THEN PRESS OK.", "POI PREMI OK." },
+    { "PRESS EACH PEDAL, ONE AT A TIME,", "PREMI OGNI PEDALE, UNO ALLA VOLTA," },
+    { "AS FAR AS IN YOUR HARDEST BRAKING,", "COME NELLA FRENATA PIU FORTE," },
+    { "THEN LET IT GO.", "POI RILASCIALO." },
+    { "TAKEN", "PRESO" }, { "OK SAVES.  BACK CANCELS.", "OK SALVA.  INDIETRO ANNULLA." },
+    { "NO AXIS BOUND", "NESSUN ASSE ASSEGNATO" },
+    { "NO PEDAL HAS AN AXIS BOUND.", "NESSUN PEDALE HA UN ASSE." },
 };
 static const char *const k_stick_response_name[] = { "LINEAR", "SOFT", "EXTRA SOFT" };
 static const char *const k_filtering_name[] = { "ORIGINAL", "DISABLED" };
@@ -1003,7 +1068,7 @@ static int main_items(int *items) {
     int n = 0;
     items[n++] = T_START;
     if (modes_list(&ids)) items[n++] = T_EXTRA;
-    items[n++] = T_MULTIPLAYER;
+    if (GAME_NET_HOT_SET_ID) items[n++] = T_MULTIPLAYER;   /* where link play is known (network.hot) */
     items[n++] = T_OPTIONS;
     items[n++] = T_SUPPORT;
 #ifndef VIPER_MOBILE                           /* an iOS app is not quit by itself */
@@ -1039,6 +1104,20 @@ static volatile int g_link_menu, g_link_cursor, g_link_left;   /* left: of the t
 static volatile int g_drop_id, g_drop_frames;
 #endif
 static int g_pause_controls, g_controls_cursor;
+/* CONTROLS, INPUT MAPPING (wheel.c): the actions with their bindings, over the options page or the
+ * pause menu's CONTROLS; rows: the driving actions and the pause, RESET TO DEFAULTS, BACK. START,
+ * COIN, TEST, SERVICE and the menus' moves keep their defaults (keys, a known wheel's buttons) */
+static int g_bind_open;
+static volatile int g_bind_cursor;
+static int g_detect_result;                 /* DETECT FFB DIRECTION: 0 not run, 1 done, 2 the wheel did not move */
+static int g_pcal_result;                   /* PEDAL CALIBRATION: 0 not run, 1 done, 2 no pedal pressed */
+static volatile int g_pcal_open;            /* its screen: 1 feet off the pedals, 2 pressing them (wheel.c watching) */
+static void pcal_close(int keep);
+static const int k_bind_act[] = { ACT_STEER, ACT_STEER_LEFT, ACT_STEER_RIGHT, ACT_GAS, ACT_BRAKE, ACT_HANDBRAKE,
+                                   ACT_SHIFT_UP, ACT_SHIFT_DOWN, ACT_GEAR_1, ACT_GEAR_2, ACT_GEAR_3, ACT_GEAR_4,
+                                   ACT_GEAR_5, ACT_GEAR_6, ACT_PAUSE };
+#define BIND_ACTS ((int)(sizeof k_bind_act / sizeof *k_bind_act))
+#define BIND_ROWS (BIND_ACTS + 2)
 static volatile int g_returning;           /* MAIN MENU from the pause: back to the attract */
 /* link play: why the session ended, when the player did not leave it (host closed or gone),
  * shown over the menu for a few seconds once the game is back in the attract mode */
@@ -1055,6 +1134,7 @@ void enh_set_headless(int on) { g_headless = on; }
  * emulation unpaced and muted behind a LOADING screen */
 #define BOOT_TURBO_LIMIT 60          /* emulated seconds: never keep a LOADING screen forever */
 int enh_turbo(void) {
+    if (GAME_MOTOR_CHECK && hw_boot_check_active()) return 1;     /* both modes */
 #ifdef GAME_ENH_HOOK_ATTRACT
     if (!g_enhanced || !g_font) return 0;
     if (g_apply || g_returning) return 1;
@@ -1072,6 +1152,10 @@ int enh_inputs_owned(void) { return g_returning; }   /* the return script drives
 /* Esc from the frontend: 1 if the enhanced mode handled it (pause, or back in a submenu) */
 int enh_escape(void) {
     if (!g_enhanced || !g_font || g_apply || g_returning || !g_booted) return 0;
+    if (g_bind_open && (g_paused || enh_menu_active())) { g_bind_open = 0; return 1; }
+    g_bind_open = 0;
+    if (g_pcal_open && enh_menu_active()) { pcal_close(0); return 1; }
+    if (g_pcal_open) pcal_close(0);
     if (g_paused) { if (g_pause_controls) g_pause_controls=0; else g_paused=0; return 1; }
     if (enh_menu_active()) {
         if (g_screen == SCREEN_MAIN) return 0;      /* the main menu: Esc quits, as before */
@@ -1108,13 +1192,51 @@ static void change_steering(void) {
 #endif
 }
 
-/* the pause menu's CONTROLS: STICK RESPONSE, RUMBLE STRENGTH, STEERING (touch controls with tilt),
- * then BACK */
-enum { PC_STICK, PC_RUMBLE, PC_STEERING };
+static void bind_action(int action) {
+    switch (action) {
+    case ENH_UP: g_bind_cursor = (g_bind_cursor + BIND_ROWS - 1) % BIND_ROWS; break;
+    case ENH_DOWN: g_bind_cursor = (g_bind_cursor + 1) % BIND_ROWS; break;
+    case ENH_BACK: g_bind_open = 0; break;
+    case ENH_LEFT: if (g_bind_cursor < BIND_ACTS) wheel_bind_remove_last(k_bind_act[g_bind_cursor]); break;
+    case ENH_OK:
+        if (g_bind_cursor < BIND_ACTS) wheel_capture_begin(k_bind_act[g_bind_cursor]);
+        else if (g_bind_cursor == BIND_ACTS) wheel_bind_defaults();
+        else g_bind_open = 0;
+        break;
+    default: break;
+    }
+}
+
+static void change_ffb(int dir) { wheel_set_ffb_strength(wheel_ffb_strength() + dir * 10); }
+
+/* PEDAL CALIBRATION's screen: OK with the feet off the pedals starts it, OK again saves, BACK
+ * (or Esc) cancels */
+static void pcal_close(int keep) {
+    if (wheel_pedal_cal_active()) {
+        int n = wheel_pedal_cal_end(keep);
+        if (keep) g_pcal_result = n ? 1 : 2;
+    }
+    g_pcal_open = 0;
+}
+
+static void pcal_action(int action) {
+    if (action == ENH_BACK) pcal_close(0);
+    else if (action != ENH_OK) return;
+    else if (g_pcal_open == 1) { wheel_pedal_cal_begin(); g_pcal_open = 2; }
+    else pcal_close(1);
+}
+
+/* the pause menu's CONTROLS: STICK RESPONSE, RUMBLE STRENGTH, the wheel's force feedback, INPUT
+ * MAPPING, STEERING (touch controls with tilt), then BACK */
+enum { PC_STICK, PC_RUMBLE, PC_STEERING, PC_FFB, PC_MAPPING };
 static int pause_controls_items(int *items) {
     int n = 0;
     items[n++] = PC_STICK;
     items[n++] = PC_RUMBLE;
+#ifndef VIPER_MOBILE
+    items[n++] = PC_FFB;
+    items[n++] = PC_MAPPING;
+#endif
 #ifdef VIPER_MOBILE
     if (frontend_tilt_available()) items[n++] = PC_STEERING;
 #endif
@@ -1123,7 +1245,7 @@ static int pause_controls_items(int *items) {
 
 static void pause_action(int action) {
     if (g_pause_controls) {
-        int items[4], n = pause_controls_items(items), k = n + 1;
+        int items[8], n = pause_controls_items(items), k = n + 1;
         switch (action) {
         case ENH_UP: g_controls_cursor = (g_controls_cursor + k - 1) % k; break;
         case ENH_DOWN: g_controls_cursor = (g_controls_cursor + 1) % k; break;
@@ -1132,6 +1254,8 @@ static void pause_action(int action) {
             if (g_controls_cursor >= n) { if (action == ENH_OK) g_pause_controls = 0; }
             else if (items[g_controls_cursor] == PC_STICK) change_stick_response(action == ENH_LEFT ? -1 : 1);
             else if (items[g_controls_cursor] == PC_RUMBLE) change_rumble(action == ENH_LEFT ? -1 : 1);
+            else if (items[g_controls_cursor] == PC_FFB) change_ffb(action == ENH_LEFT ? -1 : 1);
+            else if (items[g_controls_cursor] == PC_MAPPING) { if (action == ENH_OK) { g_bind_open = 1; g_bind_cursor = 0; } }
             else change_steering();
             break;
         default: break;
@@ -1172,6 +1296,17 @@ static int page_rows(int page, int *rows) {
     if (page == PAGE_CONTROLS) {
         rows[n++] = -9;
         rows[n++] = -5;
+#ifndef VIPER_MOBILE                           /* wheels and the bindings (wheel.c) */
+        rows[n++] = -20;
+        rows[n++] = -21;
+        rows[n++] = -22;
+        rows[n++] = -27;
+        rows[n++] = -23;
+        rows[n++] = -24;
+        rows[n++] = -25;
+        rows[n++] = -28;
+        rows[n++] = -26;
+#endif
 #ifdef VIPER_MOBILE
         if (frontend_tilt_available()) rows[n++] = -13;
 #endif
@@ -1197,6 +1332,15 @@ static int page_rows(int page, int *rows) {
 static void page_change(int row, int dir) {
     if (row == -9) { change_stick_response(dir); return; }
     if (row == -5) { change_rumble(dir); return; }
+    if (row == -20) { change_ffb(dir); return; }
+    if (row == -21) { wheel_ffb_device_step(dir); return; }
+    if (row == -22) { wheel_set_ffb_invert(!wheel_ffb_invert()); return; }
+    if (row == -23) { wheel_ffb_test(); return; }
+    if (row == -24) { wheel_set_range(wheel_range() + dir * 5); return; }
+    if (row == -25) { wheel_set_deadzone(wheel_deadzone() + dir); return; }
+    if (row == -26) { g_bind_open = 1; g_bind_cursor = 0; return; }
+    if (row == -27) { g_detect_result = wheel_ffb_detect() ? 1 : 2; return; }
+    if (row == -28) { g_pcal_open = 1; return; }
     if (row == -13) { change_steering(); return; }
     if (row == -10) { g_set.filtering = !g_set.filtering; voodoo_set_filtering(g_set.filtering); settings_save(); return; }
     /* the renderer changes with the window's kind: applied by the restart on leaving OPTIONS */
@@ -1418,6 +1562,8 @@ static void link_action(int action) {          /* a tap on STAY or LEAVE (ENH_OK
 #endif
 
 void enh_menu_action(int action) {
+    if (g_bind_open && (g_paused || enh_menu_active())) { bind_action(action); return; }
+    if (g_pcal_open && enh_menu_active()) { pcal_action(action); return; }
     if (g_paused) { pause_action(action); return; }
 #ifdef VIPER_P2P
     if (enh_link_menu_active()) { link_action(action); return; }
@@ -1672,19 +1818,122 @@ static const char *rumble_text(char *buf, size_t n) {
     return buf;
 }
 
+static const char *ffb_text(char *buf, size_t n) {
+    if (!wheel_ffb_strength()) return T(T_OFF);
+    snprintf(buf, n, "%d", wheel_ffb_strength());
+    return buf;
+}
+
+/* INPUT MAPPING: each action with its bindings, the row being bound asking for the input; below,
+ * the devices found (J1, J2, ... as the bindings name them) */
+static void draw_bind(uint32_t *fb, int w, int h) {
+    const uint32_t white = 0xffffff, yellow = 0xffd800, grey = 0xc0c0c0;
+    const int z = FONT_SMALL, fh = font_height(z), step = fh + 3, left = 40, right = w - 40, y0 = 62;
+    int lang = menu_language(), ndev = wheel_device_count(), cap = wheel_capture_active();
+    int dev_lines = ndev > 4 ? 4 : ndev < 1 ? 1 : ndev;
+    int bottom = h - 6 - (dev_lines + 1) * (fh + 2);
+    static int top;
+    int fit = (bottom - 4 - y0) / step, vis = BIND_ROWS, cur = g_bind_cursor;
+    dim_rect(fb, w, h, 0, 0, w, h, 235);
+    draw_centered(fb, w, h, FONT_LARGE, 14, T(T_MAPPING), yellow);
+    if (fit < 1) fit = 1;
+    if (vis > fit) {
+        vis = fit;
+        if (cur < top) top = cur;
+        if (cur >= top + vis) top = cur - vis + 1;
+        if (top > BIND_ROWS - vis) top = BIND_ROWS - vis;
+        if (top < 0) top = 0;
+    } else top = 0;
+    if (top > 0) draw_arrow(fb, w, h, w / 2, y0 - 2 - ARROW_H, 1, grey);
+    if (top + vis < BIND_ROWS) draw_arrow(fb, w, h, w / 2, y0 + vis * step - 2, 0, grey);
+    int y = y0;
+    for (int i = top; i < top + vis; i++, y += step) {
+        uint32_t col = i == cur ? yellow : white;
+        char value[160] = "";
+        int act = i < BIND_ACTS ? k_bind_act[i] : -1;
+        const char *label = i == BIND_ACTS ? T(T_RESET) : i > BIND_ACTS ? T(T_BACK) : wheel_action_name(act, lang);
+        if (act >= 0 && cap == act) snprintf(value, sizeof value, "%s", T(act == ACT_STEER ? T_BIND_TURN : T_BIND_PRESS));
+        else if (act >= 0)
+            for (int k = 0; k < wheel_bind_count(act); k++) {
+                char one[48];
+                size_t len = strlen(value);
+                wheel_bind_text(act, k, one, sizeof one);
+                snprintf(value + len, sizeof value - len, "%s%s", len ? ",  " : "", one);
+            }
+        if (act >= 0 && cap == act) draw_centered(fb, w, h, z, y, value, yellow);   /* the row asks, alone */
+        else {
+            draw_text(fb, w, h, z, left, y, label, col);
+            draw_text(fb, w, h, z, right - text_width(z, value), y, value, col);
+        }
+        hit_row(&g_bind_cursor, i, w, y, z);
+    }
+    y = bottom;
+    draw_centered(fb, w, h, z, y, T(T_BIND_HINT), grey);
+    y += fh + 2;
+    if (!ndev) draw_centered(fb, w, h, z, y, T(T_NO_DEVICES), grey);
+    for (int i = 0; i < ndev && i < 4; i++, y += fh + 2) {
+        char line[160];
+        wheel_device_text(i, line, sizeof line);
+        draw_centered(fb, w, h, z, y, line, grey);
+    }
+}
+
+/* PEDAL CALIBRATION: what to do, then each pedal's bar: where it is now, and a mark where it went
+ * farthest; its name turns green once it moved enough to be taken */
+static void draw_pcal(uint32_t *fb, int w, int h) {
+    const uint32_t white = 0xffffff, yellow = 0xffd800, grey = 0xc0c0c0, green = 0x40e040;
+    const int z = FONT_SMALL, fh = font_height(z), line = fh + 4, left = 40, right = w - 40;
+    int lang = menu_language(), y = 62;
+    dim_rect(fb, w, h, 0, 0, w, h, 235);
+    draw_centered(fb, w, h, FONT_LARGE, 14, T(T_PEDAL_CAL), yellow);
+    if (g_pcal_open == 1) {
+        draw_centered(fb, w, h, z, y, T(T_PCAL_REST), white);
+        draw_centered(fb, w, h, z, y + line, T(T_PCAL_REST2), white);
+        draw_centered(fb, w, h, z, h - 6 - fh, T(T_PCAL_KEYS), grey);
+        return;
+    }
+    draw_centered(fb, w, h, z, y, T(T_PCAL_PRESS), white);
+    draw_centered(fb, w, h, z, y += line, T(T_PCAL_PRESS2), white);
+    draw_centered(fb, w, h, z, y += line, T(T_PCAL_PRESS3), white);
+    y += line * 2;
+    static const int k_pedal[3] = { ACT_GAS, ACT_BRAKE, ACT_HANDBRAKE };
+    int bar0 = left + 150, bar1 = right - 60, bars = 0, min = wheel_pedal_cal_min();
+    for (int k = 0; k < 3; k++, y += line + 6) {
+        double now, far;
+        if (!wheel_pedal_cal_state(k, &now, &far)) {
+            draw_text(fb, w, h, z, left, y, wheel_action_name(k_pedal[k], lang), grey);
+            draw_text(fb, w, h, z, bar0, y, T(T_PCAL_NO_AXIS), grey);
+            continue;
+        }
+        bars++;
+        int taken = far * 100 >= min, top = y + 1, bot = y + fh - 1;
+        draw_text(fb, w, h, z, left, y, wheel_action_name(k_pedal[k], lang), taken ? green : white);
+        fill_rect(fb, w, h, bar0, top, bar1, bot, 255, 0x303030);
+        fill_rect(fb, w, h, bar0, top, bar0 + (int)((bar1 - bar0) * now), bot, 255, white);
+        int fx = bar0 + (int)((bar1 - bar0) * far);
+        fill_rect(fb, w, h, fx - 1, top - 2, fx + 1, bot + 2, 255, yellow);
+        if (taken) draw_text(fb, w, h, z, bar1 + 8, y, T(T_PCAL_TAKEN), green);
+    }
+    if (!bars) draw_centered(fb, w, h, z, y, T(T_PCAL_NONE), yellow);
+    draw_centered(fb, w, h, z, h - 6 - fh, T(T_PCAL_KEYS), grey);
+}
+
 /* the pause menu's CONTROLS, drawn as an options page */
 static void draw_pause_controls(uint32_t *fb, int w, int h, int cursor) {
     const int z = FONT_MEDIUM, step = font_height(z) + 4, left = 40, right = w - 40;
     char buf[16];
-    int items[4], n = pause_controls_items(items);
+    int items[8], n = pause_controls_items(items);
     dim_rect(fb, w, h, 0, 0, w, h, 190);
     draw_centered(fb, w, h, FONT_LARGE, 24, T(T_CONTROLS), 0xffd800);
     int y = 90;
     for (int i = 0; i < n; i++, y += step) {
         uint32_t col = i == cursor ? 0xffd800 : 0xffffff;
-        const char *label = items[i] == PC_STICK ? T(T_STICK_RESPONSE) : items[i] == PC_RUMBLE ? T(T_RUMBLE) : T(T_STEERING);
+        const char *label = items[i] == PC_STICK ? T(T_STICK_RESPONSE) : items[i] == PC_RUMBLE ? T(T_RUMBLE)
+                          : items[i] == PC_FFB ? T(T_FFB) : items[i] == PC_MAPPING ? T(T_MAPPING) : T(T_STEERING);
         const char *value = items[i] == PC_STICK ? k_stick_response_name[frontend_stick_response()]
-                          : items[i] == PC_RUMBLE ? rumble_text(buf, sizeof buf) : T(frontend_steering_mode() ? T_TILT : T_TOUCH);
+                          : items[i] == PC_RUMBLE ? rumble_text(buf, sizeof buf)
+                          : items[i] == PC_FFB ? ffb_text(buf, sizeof buf) : items[i] == PC_MAPPING ? ""
+                          : T(frontend_steering_mode() ? T_TILT : T_TOUCH);
         draw_text(fb, w, h, z, left, y, label, col);
         draw_text(fb, w, h, z, right - text_width(z, value), y, value, col);
         hit_row(&g_controls_cursor, i, w, y, z);
@@ -1722,6 +1971,7 @@ void enh_draw_overlay(uint32_t *fb, int w, int h) {
         }
     }
     if (g_paused && g_pause_controls) draw_pause_controls(fb, w, h, g_controls_cursor);
+    if (g_paused && g_bind_open) draw_bind(fb, w, h);
 #ifdef VIPER_P2P
     if (enh_link_menu_active()) {                    /* the question, small, the race going on */
         NetStatus st;
@@ -1935,16 +2185,19 @@ static void draw_net(uint32_t *fb, int w, int h) {
 
 static void draw_menu(uint32_t *fb, int w, int h) {
     const uint32_t white = 0xffffff, yellow = 0xffd800, grey = 0xc0c0c0;
+    if (g_bind_open) { draw_bind(fb, w, h); return; }
+    if (g_pcal_open) { draw_pcal(fb, w, h); return; }
     if (g_screen == SCREEN_NET || g_screen == SCREEN_NET_JOIN) { draw_net(fb, w, h); return; }
     int lang = menu_language();
     if (g_screen == SCREEN_MAIN) {
-        /* a compact panel on the left, so the attract stays visible */
-        const int z = FONT_MEDIUM, step = font_height(z) * 7 / 8, pad = 12, left = 24;
+        /* a compact panel at the lower left (or right: profile menu_side), so the attract stays visible */
+        const int z = FONT_MEDIUM, step = font_height(z) * 7 / 8, pad = 12;
         int tw = 0, items[MAX_MAIN_ITEMS], n = main_items(items);
         for (int i = 0; i < n; i++) {
             int iw = text_width(z, T(items[i]));
             if (iw > tw) tw = iw;
         }
+        const int left = GAME_ENH_MENU_RIGHT ? w - 24 - (tw + 2 * pad) : 24;
         int ph = n * step + 2 * pad - (step - font_height(z));
         int y0 = h - ph - 40;          /* lower left */
         dim_rect(fb, w, h, left, y0, left + tw + 2 * pad, y0 + ph, 150);
@@ -2015,6 +2268,18 @@ static void draw_menu(uint32_t *fb, int w, int h) {
             }
             else if (rows[i] == -9) { label = T(T_STICK_RESPONSE); value = k_stick_response_name[frontend_stick_response()]; }
             else if (rows[i] == -5) { label = T(T_RUMBLE); value = rumble_text(buf, sizeof buf); }
+            else if (rows[i] == -20) { label = T(T_FFB); value = ffb_text(buf, sizeof buf); }
+            else if (rows[i] == -21) { label = T(T_FFB_DEVICE); value = wheel_ffb_device_name() ? wheel_ffb_device_name() : T(T_AUTO); }
+            else if (rows[i] == -22) { label = T(T_FFB_DIRECTION); value = T(wheel_ffb_invert() ? T_INVERTED : T_NORMAL); }
+            else if (rows[i] == -23) { label = T(T_FFB_TEST); value = wheel_ffb_status(); }
+            else if (rows[i] == -27) { label = T(T_FFB_DETECT); value = g_detect_result == 1 ? T(T_DONE) : g_detect_result == 2 ? T(T_NOT_MOVED) : ""; }
+            else if (rows[i] == -24) { label = T(T_WHEEL_RANGE); snprintf(buf, sizeof buf, "%d", wheel_range()); value = buf; }
+            else if (rows[i] == -25) { label = T(T_WHEEL_DEADZONE); snprintf(buf, sizeof buf, "%d", wheel_deadzone()); value = buf; }
+            else if (rows[i] == -28) {
+                label = T(T_PEDAL_CAL);
+                value = g_pcal_result == 1 ? T(T_DONE) : g_pcal_result == 2 ? T(T_PEDALS_NOT_MOVED) : "";
+            }
+            else if (rows[i] == -26) { label = T(T_MAPPING); value = ""; }
             else if (rows[i] == -13) { label = T(T_STEERING); value = T(frontend_steering_mode() ? T_TILT : T_TOUCH); }
             else if (rows[i] == -10) { label = T(T_FILTERING); value = k_filtering_name[g_set.filtering]; }
             else if (rows[i] == -11) { label = T(T_RENDERER); value = k_renderer_name[g_set.renderer]; }

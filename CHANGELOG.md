@@ -14,6 +14,109 @@ version can change the build, the profiles or the command-line options.
   apart, and about one frame in 27 missed its vsync). The frontend now waits for the GPU after
   each swap (`RT_GL_FINISH=0` turns that off).
 
+## [0.23.0] - 2026-11-30
+
+### Added
+
+- Steering wheels on Windows, contributed by @Endprodukt in pull request #29: thank you!
+  Through DirectInput (`runtime/wheel.c`), every USB game device attached is found by itself
+  (wheel bases, pedals, shifters, handbrakes, button boxes) and remembered by its USB ids and
+  name. The games' own force feedback (the cabinet's K-type motor command)
+  plays as a constant force on the wheel's motor; a base that is two devices of one name
+  (Fanatec) is handled, the motor being looked for among them.
+- Steering wheels on macOS and Linux (`runtime/wheel.c`, SDL): every joystick that is not a
+  known gamepad is a device to bind (wheels, pedals, shifters, button boxes). Force feedback
+  through the system's driver (Linux), else, on macOS, where no wheel has one, straight over
+  HID with the wheel's own protocol: Logitech HID++ (G920, G923 Xbox; checked on a G920) and
+  the Logitech classic protocol (G25, G27, G29, DFGT...; not checked yet).
+- Linux: a Logitech wheel whose kernel force feedback does not start (the G920 and the G923
+  for Xbox on kernel 7.3) is driven over HID as on macOS. `70-viper-wheels.rules`, in the
+  Linux package, gives the wheel's `/dev/hidraw` node to the user; without it TEST FFB says
+  NO HID PERMISSION.
+- A wheel plugged in works at once: the steering (full lock at 30%, about 270 degrees on a 900
+  degree wheel), the pedals (accelerator, brake, the clutch as the handbrake), the D-pad on the
+  menus and the selections, and a Logitech wheel's paddles as the shifts, each bound by itself
+  while it has nothing but keys.
+- WHEEL FORCE FEEDBACK starts at 60% (the cabinet motor's full torque felt too strong).
+- G920 and G923 for Xbox: A is START and the menus' OK, B the menus' back, the menu button the
+  pause. A button held in a menu stays released for the game until let go, as the keys.
+- A brake pedal brakes fully at 80% of its travel: the wheels' brake pedals are stiff.
+- PEDAL CALIBRATION in CONTROLS: each pedal pressed all the way once is full from there, for
+  pedals that do not reach the end of their axis.
+- The wheel's force feedback has the cabinet's centring spring: the wheel comes back to the
+  centre also when the game's motor is off (the car in the air).
+- With a steering wheel the course and transmission selects follow its position, as on the
+  cabinet; the keys and the pads still step through them.
+- H shifters (GEAR 1-6 in INPUT MAPPING): the port presses SHIFT UP or DOWN until the game's
+  gear, read from the player's car, is the one selected (GTI Club 2 and Thrill Drive 2, manual
+  gearbox, five gears). The Logitech shifter on a Logitech wheel is bound by itself.
+- INPUT MAPPING (OPTIONS → CONTROLS and the pause menu): the driving actions and the pause can be
+  bound (START, COIN, TEST, SERVICE and the menus keep their keys), with up to
+  four bindings each from any keys and devices, kept in `<executable>_controls.ini` for both
+  modes. CONTROLS also has the wheel's force feedback strength, device and direction (with a
+  detection), a test, the wheel's range and dead zone.
+- Code One Dispatch (Ver 1.21 UAD and Ver 1.16 UAB), in progress: both boot, run their attract
+  mode and start a mission in the classic mode. The boot's DEVICE CHECK, which turns the wheel
+  with the motor at every start, passes in the background (the player's wheel stays still,
+  the screen black for about 3 s): the game opens on its attract mode. The first run sets the
+  sound options (volume 18, attract sound all the time, sirens and BGM on) and, in ver UAB, the
+  book-keeping clock its NVRAM lacks. Enhanced mode: the menus in the game's font (taken from the
+  VRAM), free play, OPTIONS (difficulties, violence, speedometer in MPH or KM/H, sound), the
+  ranking's name typed on the keyboard, pause,
+  MAIN MENU, widescreen, resolution and frames in between (widescreen not yet checked in a
+  window).
+- The main menu shows MULTIPLAYER only for the games with link play (Thrill Drive 2, GTI Club 2).
+- Xtrial Racing (ver JAB), in progress: it boots, runs its attract mode and starts a race in the
+  classic mode, with the first-run calibration (steering, K-type motor, pedals, handbrake) and
+  NETWORK ID 1 (the dump's cabinet was P2). Its code lives in the RAM mirror at `0x01000000`
+  (profile field `kernel`). Enhanced mode: menus in the game's HUD font (at the lower right, over
+  the attract mode), free play, OPTIONS (course difficulty, language: English or Italian, sound),
+  pause, widescreen, resolution; no frames in between, so FRAME RATE is not offered (the wheels
+  jerked around the trucks at 60/120 FPS). In widescreen the game's soft focus covers the whole
+  picture, not only the 4:3 centre. Its own specialised rasterizers (software renderer): about
+  twice as fast on one thread, frames identical.
+  COLOR SELECT and RACE SELECT step with ← → in the enhanced mode, as the course select of the
+  other two games. The game picks these from the wheel position, so with a key the choice
+  sprang back to the centre. In widescreen the margins stay black behind the doors before a
+  game (they showed the game's yellow clear). The first-run calibration sets the attract sound
+  to ALWAYS, as in Thrill Drive 2 (the game's default is one demo in four).
+
+### Changed
+
+- The keyboard is read through the bindings each frame instead of key events; the default keys
+  are the same.
+- Thrill Drive 2 JAA starts in English (classic and enhanced): the first-run calibration writes
+  the language, which the game's TEST MODE cannot change. OPTIONS > GAME > LANGUAGE still offers
+  Japanese. An NVRAM saved by an earlier version keeps its language.
+- Recompiler: a branch to itself (`b .`) spends the rest of the time slice at once, the same
+  result as running it pass by pass; `lswi` now counts only the registers it loads, which
+  resolves more switch tables. Thrill Drive 2's and GTI Club 2's other generated code is unchanged.
+
+### Fixed
+
+- Frames in between (60/120 FPS): GTI Club 2's traffic jumped when it changed its level of
+  detail (a car coming closer swaps its wheels and parts for other models); the new models are
+  now paired with the old ones by where they are, and move with the rest of the car.
+- Force feedback direction detection: it pushed one way only, so after a few runs the wheel was
+  at its end and "did not move"; it now pushes both ways and ends where it started.
+- GPU renderer: a depth buffer shared by render targets of different widths clipped the wider
+  one. The depth texture now grows to the widest target that uses it. In Xtrial this had cut
+  off the right part of the soft focus, which showed as a dark band at the right of the picture.
+- GPU renderer, frames in between (60/120 FPS): effects built from the picture took the game
+  frame's picture, or pieces of the other buffer. This was found on Xtrial's soft focus: another
+  scene and rectangles over the picture, a grey band at the top. The same check skipped Thrill
+  Drive 2's widescreen motion blur in the frames in between (from the code; not yet checked on
+  TD2).
+- GPU renderer: a render target drawn before the CPU wrote over its memory was later copied over
+  what the CPU wrote. In Xtrial the soft focus of the attract mode ended up on a truck's
+  texture (the camouflage truck, in the race and in the results).
+- Windows, `viper-setup`: the build failed at random, a different "access denied" or "unable to
+  rename temporary file" each time (the antivirus holding the files just made), and went through
+  only after several runs. Such a failure is now tried again by itself, a few times; any other
+  stops the setup as before.
+- `viper-setup` started with a double-click: an error is shown before "Press Enter to close this
+  window", not after it, when the window was already closing.
+
 ## [0.22.0] - 2026-11-24
 
 ### Added
@@ -772,7 +875,8 @@ their builds set.
   (ver EBB) is playable at 30 fps with sound, and steering and pedals are calibrated
   automatically.
 
-[Unreleased]: https://github.com/spita90/konami-viper-recomp/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/spita90/konami-viper-recomp/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/spita90/konami-viper-recomp/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/spita90/konami-viper-recomp/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/spita90/konami-viper-recomp/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/spita90/konami-viper-recomp/compare/v0.19.0...v0.20.0

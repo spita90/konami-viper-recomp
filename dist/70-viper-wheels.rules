@@ -1,0 +1,17 @@
+# Konami Viper ports, Linux: the force feedback of the Logitech wheels over their own protocol.
+#
+# The games drive a wheel's motor through the kernel's force feedback driver. When the kernel has
+# none for the wheel, or its driver did not start (on kernel 7.3 the G920's and the G923's for
+# Xbox do not: "Unable to initialize force feedback support, errno -110" in dmesg), they speak the
+# wheel's own protocol, as on macOS, through its /dev/hidraw node. Most distributions give that
+# node to root only; this rule gives it to the user at the computer (the same "uaccess" that
+# gives the joystick node).
+#
+# Install, once:
+#   sudo cp 70-viper-wheels.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload && sudo udevadm trigger
+# then unplug the wheel and plug it in again.
+#
+# G920, G923 for Xbox (HID++); G29, G27, G25, Driving Force GT, Driving Force Pro, Driving Force /
+# EX, MOMO, MOMO 2, WingMan Formula Force GP, Wii wheel (the classic protocol, hid-lg4ff's)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c262|c26e|c24f|c29b|c299|c29a|c298|c294|c295|ca03|c293|c29c", TAG+="uaccess"

@@ -231,6 +231,7 @@ static int s_scale = 1;          /* kept for voodoo_init when set before the dev
 static int s_sandbox;            /* frames in between: running a frame's commands again */
 static unsigned s_sandbox_irqs;
 static int s_wide = 0;
+static unsigned s_black_fills[4], s_nblack_fills;
 void voodoo_init(void)
 {
 	emu_shim::g_log_enabled = getenv("RT_VOODOO_LOG") != nullptr;
@@ -242,6 +243,8 @@ void voodoo_init(void)
 	s_dev->set_fbmem(8);              // as MAME viper.cpp (TODO there: should be 16)
 	s_dev->set_render_scale(s_scale);
 	s_dev->set_wide_margin(s_wide);
+	for (unsigned i = 0; i < s_nblack_fills; i++)
+		s_dev->add_black_fill(s_black_fills[i]);
 	s_dev->set_status_cycles(getenv("RT_VOODOO_STATUS_CYCLES") ? u32(atoi(getenv("RT_VOODOO_STATUS_CYCLES"))) : 1000);
 	s_dev->vblank_callback().set([](int state) {
 		if (state) {
@@ -278,6 +281,13 @@ void voodoo_reg_write(uint32_t off, uint32_t v, uint32_t mask)
 void voodoo_set_scale(int n) { s_scale = n; if (s_dev) s_dev->set_render_scale(n); }
 /* recomp: widescreen margin, native pixels on each side of the displayed buffers (0 = 4:3) */
 void voodoo_set_wide(int m) { s_wide = m; if (s_dev) s_dev->set_wide_margin(m); }
+/* recomp: widescreen, full-picture fast fills of this colour (RGB) fill black (the profile's
+ * widescreen.black_fills) */
+void voodoo_add_black_fill(unsigned rgb)
+{
+	if (s_nblack_fills < 4) s_black_fills[s_nblack_fills++] = rgb;
+	if (s_dev) s_dev->add_black_fill(rgb);
+}
 /* recomp: frames in between (GPU renderer only): on/off around the commands of a frame run again */
 void voodoo_sandbox(int on)
 {

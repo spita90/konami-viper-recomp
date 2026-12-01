@@ -136,15 +136,21 @@ def font_config(font):
     of fixed cells, one row of characters per entry, drawn at the given scale."""
     if not font:
         return ["#define GAME_ENH_FONT_FILE NULL", "#define GAME_ENH_FONT_PAGES {0}", "#define GAME_ENH_FONT_W 0",
-                "#define GAME_ENH_FONT_PAGE_H 0", "#define GAME_ENH_FONT_SIZES {{0}}", "#define GAME_ENH_FONT_ROWS {{-1}}"]
+                "#define GAME_ENH_FONT_PAGE_H 0", "#define GAME_ENH_FONT_FLIP 0", "#define GAME_ENH_FONT_SIZES {{0}}",
+                "#define GAME_ENH_FONT_ROWS {{-1}}", "#define GAME_ENH_FONT_VRAM 0", "#define GAME_ENH_FONT_VRAM_CRC 0"]
     sizes, rows = [], []
     for k, name in enumerate(('large', 'medium', 'small')):
         z = font['sizes'][name]
         sizes.append(f"{{{z['cell'][0]}, {z['cell'][1]}, {z.get('scale', 1.0)}f}}")
         rows += [f"{{{k}, {y}, {c_str(chars)}}}" for y, chars in z['rows']]
-    return [f"#define GAME_ENH_FONT_FILE {c_str(font['file'])}",
-            "#define GAME_ENH_FONT_PAGES {" + ", ".join(f"0x{int(o, 16):x}" for o in font['pages']) + "}",
+    vram = font.get('vram')         # an AI44 texture copied from the VRAM once loaded (Code One Dispatch)
+    return [f"#define GAME_ENH_FONT_FILE {'NULL' if vram else c_str(font['file'])}",
+            "#define GAME_ENH_FONT_PAGES {" + ", ".join(f"0x{int(o, 16):x}" for o in font.get('pages', ['0'])) + "}",
+            f"#define GAME_ENH_FONT_VRAM 0x{int(vram['addr'], 16) if vram else 0:x}",
+            f"#define GAME_ENH_FONT_VRAM_CRC 0x{int(vram['crc'], 16) if vram else 0:x}u",
             f"#define GAME_ENH_FONT_W {font['width']}", f"#define GAME_ENH_FONT_PAGE_H {font['page_height']}",
+            # pages stored bottom row first (Xtrial Racing): turned upright once when loaded
+            f"#define GAME_ENH_FONT_FLIP {1 if font.get('flip') else 0}",
             "#define GAME_ENH_FONT_SIZES {" + ", ".join(sizes) + "}  /* large, medium, small: cell w, h, scale */",
             "#define GAME_ENH_FONT_ROWS {" + ", ".join(rows) + ", {-1}}  /* size, y, characters */"]
 
@@ -210,6 +216,8 @@ def wheel_select_config(ws):
     left to right, and the frontend holds the wheel at the chosen one."""
     rows = []
     for hook, w in (ws or {}).items():
+        if hook.startswith('note'):
+            continue
         pos = w['positions']
         assert 2 <= len(pos) <= 8, hook
         rows.append(f"{{{c_str(hook)}, {len(pos)}, {{" + ", ".join(f"{float(v)!r}" for v in pos) + "}}")
@@ -283,8 +291,8 @@ def write_config_header(g, out):
     rel = lambda p: os.path.relpath(p, BINDIR).replace(os.sep, '/')
     inp = g['inputs']
     cal = g.get('calibration') or {}
-    if 'script' not in cal:
-        cal = {}
+    if 'script' not in cal and not cal.get('nvram_set'):
+        cal = {}                    # (a calibration may be only its nvram_set: no TEST MODE pass)
     nvo = g.get('nvram_options') or {}
     lines = [
         f"/* generated from games/{g['id']}/game.json */",
@@ -298,17 +306,25 @@ def write_config_header(g, out):
         f"#define GAME_NVRAM_SAVE {c_str(g['binary'] + '_nvram.bin')}",
         f"#define GAME_SETTINGS {c_str(g['binary'] + '_settings.ini')}",
         f"#define GAME_FIRST_RUN_LOG {c_str(g['binary'] + '_first_run.log')}",
+        # resident kernel: entry the BIOS jumps to, offset of its header (base, text end, ..., toc)
+        f"#define GAME_KERNEL_ENTRY 0x{int((g.get('kernel') or {}).get('entry', '0x10'), 16):x}u",
+        f"#define GAME_KERNEL_HEADER 0x{int((g.get('kernel') or {}).get('header', '0x14'), 16):x}u",
         "#define GAME_INPUT_DEFAULTS {" + ", ".join(f"0x{v:02x}" for v in inp['defaults']) + "}",
         "#define GAME_ANALOG_REST {" + ", ".join(str(v) for v in inp['analog_rest']) + "}",
         f"#define GAME_HAS_HANDBRAKE {1 if inp.get('handbrake') else 0}",
-        f"#define GAME_CALIBRATION_SCRIPT {c_str(cal['script']) if cal else 'NULL'}",
+        f"#define GAME_MOTOR_CHECK {1 if inp.get('motor_check') else 0}",
+        f"#define GAME_CALIBRATION_SCRIPT {c_str(cal.get('script', '')) if cal else 'NULL'}",
         f"#define GAME_CALIBRATION_SECONDS {cal.get('seconds', 0)}",
-        # NVRAM bytes written after the calibration (settings TEST MODE cannot change), {-1} ends
-        "#define GAME_CALIBRATION_NVRAM {" + "".join(f"{{0x{int(a, 16):x}, 0x{int(v, 16):02x}}}, "
-                                                     for a, v in (cal.get('nvram_set') or {}).items()) + "{-1, 0}}",
+        # NVRAM bytes written after the calibration (settings TEST MODE cannot change): a value, or
+        # [value, mask] for only the mask's bits; {-1} ends
+        "#define GAME_CALIBRATION_NVRAM {" + "".join(
+            f"{{0x{int(a, 16):x}, 0x{int(v[0] if isinstance(v, list) else v, 16):02x}, "
+            f"0x{int(v[1], 16) if isinstance(v, list) else 0xff:02x}}}, "
+            for a, v in (cal.get('nvram_set') or {}).items() if v is not None) + "{-1, 0, 0}}",
         # TEST MODE option block of the NVRAM: words from start to the checksum word sum to 0xffff
         f"#define GAME_NVRAM_OPT_START {int(nvo.get('start', '0'), 16)}",
         f"#define GAME_NVRAM_OPT_CSUM {int(nvo.get('checksum', '0'), 16)}",
+        f"#define GAME_NVRAM_OPT_COPY {int(nvo.get('copy', '0'), 16)}",
         # MUSIC/EFFECTS VOLUME bytes and the dump's values: set to 18 at boot while still those (0: none)
         f"#define GAME_NVRAM_VOL_MUSIC 0x{int((nvo.get('volume') or {}).get('music', '0'), 16):x}",
         f"#define GAME_NVRAM_VOL_EFFECTS 0x{int((nvo.get('volume') or {}).get('effects', '0'), 16):x}",
@@ -353,6 +369,9 @@ def write_config_header(g, out):
         # widescreen: where the gl library keeps its projection slots and viewport (0: not supported)
         *[f"#define GAME_ENH_WIDE_{k.upper()} 0x{int((enh.get('widescreen') or {}).get(k, '0'), 16):x}u"
           for k in ('proj_matrix', 'proj_frustum', 'proj_slot', 'viewport')],
+        # widescreen: full-picture fast fills of these colours (RGB) fill the margins black
+        "#define GAME_ENH_WIDE_BLACK_FILLS {" + "".join(
+            f"0x{int(c, 16):06x}u, " for c in (enh.get('widescreen') or {}).get('black_fills', [])) + "0}",
         # frames in between: the opcode that calls a model, naming the objects (0: the word after the matrix)
         f"#define GAME_ENH_INTERP_CALL_OP 0x{int((enh.get('interp') or {}).get('call_op', '0'), 16):x}u",
         # draw distance: the word that points to the course's scenery table (0: not supported)
@@ -361,6 +380,8 @@ def write_config_header(g, out):
         *name_entry_config(enh.get('name_entry')),
         wheel_select_config(enh.get('wheel_select')),
         text_fixes_config(enh.get('text_fixes')),
+        # the attract menu's side: lower left (default) or lower right (Xtrial: the demo's timer is on the left)
+        f"#define GAME_ENH_MENU_RIGHT {1 if enh.get('menu_side') == 'right' else 0}",
         # TEST MODE main menu index of GAME MODE: the pause menu's "main menu" returns to the attract through it
         f"#define GAME_ENH_TEST_GAME_MODE {enh.get('test_menu_game_mode', -1)}",
         "#define GAME_ENH_BLANK_STRINGS {" + "".join(f"{{0x{int(b['addr'], 16):08x}u, {c_str(b['text'])}}}, " for b in blanks)
@@ -405,7 +426,9 @@ def write_roms_readmes():
                 lines.append(f"  {''.ljust(w)}  (shared with roms/{', roms/'.join(others)}/: one copy in either folder is enough)")
         lines.append("")
         if d != 'kviper':
-            lines.append("Also needed: roms/kviper/ (941b01.u25, ds2430.u3).")
+            kv = sorted({f['name'] for x in users for f in (load(x)['files'][k] for k in ('bios', 'ds2430'))
+                         if 'kviper' in dirs(f)})
+            lines.append(f"Also needed: roms/kviper/ ({', '.join(kv)}).")
         lines.append("Check with: make check GAME=<id>" if d == 'kviper' else
                      "Check with: " + "; ".join(f"make check GAME={x}" for x in users))
         os.makedirs(os.path.join(ROMS, d), exist_ok=True)

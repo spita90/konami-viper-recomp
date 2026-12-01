@@ -96,6 +96,21 @@ static int race_now(void) {
     return ((fl >> 27) & 15) == 4 && (int)((fl >> 23) & 15) == GAME_MODE_RACE_SUBSTATE;
 }
 
+/* the gear the player has asked for in a race (1..*gears), for an H shifter (frontend_sdl.c), or -1:
+ * not in a race, or a game without it. Read from the frontend's thread: a byte the game writes */
+int modes_player_gear(int *gears) {
+#ifdef GAME_MODE_PLAYER_GEAR
+    *gears = GAME_MODE_GEARS;
+    if (!race_now()) return -1;
+    uint32_t p = ptr_at(GAME_MODE_PLAYER);
+    int g = p ? g_ram[p + GAME_MODE_PLAYER_GEAR] : 0;
+    return g >= 1 && g <= GAME_MODE_GEARS ? g : -1;
+#else
+    *gears = 0;
+    return -1;
+#endif
+}
+
 /* the race clock: a 32-bit word (time_left), or a field of the state struct (time_state: offset,
  * shift, bits); 0 is a TIME OVER */
 #ifdef GAME_MODE_TIME_STATE
@@ -1129,6 +1144,7 @@ static void car_labels_reset(void) {}
 #endif
 
 #else  /* no EXTRA modes for this version */
+int modes_player_gear(int *gears) { *gears = 0; return -1; }
 int modes_list(const int **ids) { static const int none[1]; *ids = none; return 0; }
 const char *modes_text(int mode, int line, int lang) { (void)mode; (void)line; (void)lang; return ""; }
 void modes_select(int mode) { (void)mode; }

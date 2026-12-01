@@ -4,7 +4,7 @@ Note: Same control layout as GTI Club 2 (MAME: K-type steering wheel with a forc
 
 Put these files in this folder:
 
-  a41a02.chd        SHA1 bbb71e23bddfa07dfa30b6565a35befd82b055b8 (internal CHD SHA1, see 'chdman info')
+  a41a02.chd        SHA1 bbb71e23bddfa07dfa30b6565a35befd82b055b8 (the CHD's internal SHA1)
                     (shared with roms/thrild2a/: one copy in either folder is enough)
   a41jaa_nvram.u39  SHA1 085f40816befde993069f56fdd5f8bd6ccfcf301
 

@@ -6,6 +6,7 @@
  * at 0x10 with MSR = 0x2070 (FP, IP, IR, DR).
  */
 #include "runtime.h"
+#include "wheel.h"
 #include "modules.h"
 #include "game_config.h"
 #include <stdarg.h>
@@ -60,8 +61,9 @@ static uint8_t *g_kernel_img;
 static size_t g_kernel_len;
 
 static void diff_kernel_text(void) {
-    if (!g_kernel_img || g_kernel_len < 0x1c) return;
-    uint32_t end = bswap32(*(uint32_t *)(g_kernel_img + 0x18));   /* text end, as read by recomp.py */
+    if (!g_kernel_img || g_kernel_len < GAME_KERNEL_HEADER + 8) return;
+    /* text end, as read by recomp.py, in the image (the kernel may be linked in the RAM mirror) */
+    uint32_t end = bswap32(*(uint32_t *)(g_kernel_img + GAME_KERNEL_HEADER + 4)) & RAM_MASK;
     if (end > g_kernel_len) end = (uint32_t)g_kernel_len;
     int shown = 0;
     for (uint32_t a = 0x10; a + 4 <= end && shown < 40; a += 4) {
@@ -278,7 +280,7 @@ static int run_scripted_pass(const char *what, const char *script, int seconds, 
 /* settings written into the calibrated NVRAM, the profile's calibration.nvram_set: ones TEST MODE
  * cannot change (e.g. a region-locked currency) or defaults of the port (GTI Club 2's promotion mode) */
 static void calibration_nvram_set(const char *nvsave) {
-    static const struct { int addr, val; } k_set[] = GAME_CALIBRATION_NVRAM;
+    static const struct { int addr, val, mask; } k_set[] = GAME_CALIBRATION_NVRAM;
     if (k_set[0].addr < 0) return;
     static uint8_t nv[0x2000];
     FILE *f = fopen(nvsave, "rb");
@@ -286,16 +288,36 @@ static void calibration_nvram_set(const char *nvsave) {
     size_t n = fread(nv, 1, sizeof nv, f);
     fclose(f);
     if (n != sizeof nv) return;
-    for (int i = 0; k_set[i].addr >= 0; i++) nv[k_set[i].addr] = (uint8_t)k_set[i].val;
+    for (int i = 0; k_set[i].addr >= 0; i++) {
+        int m = k_set[i].mask ? k_set[i].mask : 0xff;       /* 0: a config generated before masks */
+        nv[k_set[i].addr] = (uint8_t)((nv[k_set[i].addr] & ~m) | (k_set[i].val & m));
+    }
     hw_nvram_options_fix(nv);
     if ((f = fopen(nvsave, "wb"))) { fwrite(nv, 1, sizeof nv, f); fclose(f); }
 }
 
+/* a calibration without a script (the game takes the controls at every boot) only writes its
+ * nvram_set into a copy of the starting NVRAM */
+static int copy_file(const char *from, const char *to) {
+    static uint8_t buf[0x2000];
+    FILE *f = fopen(from, "rb");
+    if (!f) return -1;
+    size_t n = fread(buf, 1, sizeof buf, f);
+    fclose(f);
+    if (!(f = fopen(to, "wb"))) return -1;
+    int ok = fwrite(buf, 1, n, f) == n;
+    return fclose(f) == 0 && ok ? 0 : -1;
+}
+
 static int run_first_time_calibration(const char *self, const char *work, const char *nvram, const char *nvsave) {
     if (!k_calibration_script) return 0;
-    fprintf(stderr, "first run: calibrating steering and pedals in TEST MODE (a few seconds)...\n");
-    if (run_scripted_pass("calibration", k_calibration_script, GAME_CALIBRATION_SECONDS, self, work, nvram, nvsave,
-                          beside_exe(GAME_FIRST_RUN_LOG))) return -1;
+    if (!k_calibration_script[0]) {
+        if (copy_file(nvram, nvsave)) return -1;
+    } else {
+        fprintf(stderr, "first run: calibrating steering and pedals in TEST MODE (a few seconds)...\n");
+        if (run_scripted_pass("calibration", k_calibration_script, GAME_CALIBRATION_SECONDS, self, work, nvram, nvsave,
+                              beside_exe(GAME_FIRST_RUN_LOG))) return -1;
+    }
     calibration_nvram_set(nvsave);
     fprintf(stderr, "calibration saved to %s\n", nvsave);
     return 0;
@@ -497,6 +519,7 @@ int main(int argc, char **argv) {
     atexit(net_shutdown);
     enh_set_headless(headless);
     enh_init(work, settings);
+    wheel_init(settings);                /* the bindings, next to the port settings */
     if (!headless && enh_want_gpu()) voodoo_set_gpu(1);  /* the frontend falls back if it cannot */
     if (headless && getenv("RT_GPU_BENCH")) voodoo_set_gpu(1);   /* benchmark: GPU without a window */
 #ifdef VIPER_MOBILE
@@ -547,10 +570,10 @@ int main(int argc, char **argv) {
     c->r[31] = hw_boot_param();
     c->lr = 0xdeadbeefu;
     rt_cr_unpack(c, 0xdeadbeefu, 0xff);
-    c->ctr = 0x10;
+    c->ctr = GAME_KERNEL_ENTRY;
     c->msr = 0x2070;
-    rt_check(c, 0x10);          /* arms the first time slice */
-    rt_start(0x10);
+    rt_check(c, GAME_KERNEL_ENTRY);   /* arms the first time slice */
+    rt_start(GAME_KERNEL_ENTRY);
     if (headless && voodoo_gpu_active() && getenv("RT_GPU_BENCH")) {
         uint32_t vram_size = 0;
         voodoo_vram(&vram_size);

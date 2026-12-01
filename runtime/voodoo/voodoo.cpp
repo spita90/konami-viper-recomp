@@ -2343,6 +2343,12 @@ u32 voodoo_1_device::reg_fastfill_w(u32 chipmask, u32 regnum, u32 data)
 	poly.cliptop = m_reg.clip_top();
 	poly.clipbottom = m_reg.clip_bottom();
 	poly.color1 = m_reg.color1().argb();
+	// recomp: widescreen, a full-picture fill of a colour the game then covers in the 4:3 picture
+	// (Xtrial's yellow behind the doors before a game) fills black, so the margins stay black
+	if (m_nblack_fills && m_wide && poly.clipleft == 0 && poly.clipright >= m_display_w)
+		for (int i = 0; i < m_nblack_fills; i++)
+			if ((poly.color1 & 0xffffff) == m_black_fills[i])
+				poly.color1 = rgb_t(u32(poly.color1) & 0xff000000);
 	poly.zacolor = m_reg.za_color();
 	poly.rowpixels = m_renderer->rowpixels();
 	poly.yorigin = m_renderer->yorigin();
@@ -3099,6 +3105,209 @@ bool voodoo_1_device::blur_quad(voodoo::poly_data const &poly, voodoo::voodoo_re
 	return true;
 }
 
+// Xtrial Racing's soft focus. After each frame the game copies the picture in 128x64 pieces into
+// one texture with 2D blits (as above), and after each piece draws it, shrunk, as a tile of an
+// off-screen target (0x20CA00: 64x32 tiles making 256x192, and 21.3x10.7 tiles making 85x64 in
+// the rows below). It then draws that target back over the whole 4:3 picture as two quads with
+// alpha blending (about 62% and 13%): the frame, blurred, over itself. Each step samples
+// bilinearly with its own half-texel offsets, so the blur is a little shifted and scaled. In
+// widescreen the target holds only the 4:3 picture, so the quads stop at its edges.
+// soft_tile records the mapping of every tile (target pixel -> frame position, through the piece
+// copied into its texture). A quad recognised as one of those (soft_quad: textured with an
+// off-screen target built from tiles in this frame; affine; over the whole 4:3 picture; blending
+// source alpha / one minus source alpha; no depth writes) is drawn by the game as it is over the
+// 4:3 picture, and soft_margins draws the margins with the same chain: the quad's own texture
+// coordinates into the target, the target's pixels as bilinear samples of the full-resolution
+// copy of the frame (m_blur_frame, read as the blits read it) through the mapping of the edge
+// tile on that side, extended, times the iterated colour, blended with the iterated alpha,
+// dithered. So the margins continue the game's picture at the 4:3 edges. Widescreen only.
+bool voodoo_1_device::note_offscreen(u16 const *native, u32 &off)
+{
+	off = u32((u8 const *)native - m_fbram);
+	return !m_hires_displayed.count(off);
+}
+
+// a triangle drawn into an off-screen target from a texture the blits filled in this frame: keep
+// its mapping from target pixels to positions in the frame
+void voodoo_1_device::soft_tile(voodoo::poly_data const &poly, voodoo::voodoo_renderer::vertex_t const *vert, u32 dest)
+{
+	extern unsigned long long g_voodoo_swaps;
+	if (poly.dw0dx != 0 || poly.dw0dy != 0 || poly.dt0dx != 0 || poly.ds0dy != 0 || poly.ds0dx <= 0 || poly.dt0dy == 0)
+		return;
+	auto const &tmu = m_tmu[0].regs();
+	u32 const tex = tmu.texture_baseaddr() ? tmu.texture_baseaddr() : tmu.texture_baseaddr_1();
+	s32 coloffs = 0;
+	std::vector<s16> const *srcrow = nullptr;
+	if (m_gpu != nullptr)
+	{
+		if (!gpu_frame_copy(tex, coloffs, srcrow))
+			return;
+	}
+	else
+	{
+		auto it = m_blur_tex.find(tex);
+		if (it == m_blur_tex.end() || it->second.filled != g_voodoo_swaps)
+			return;
+		coloffs = it->second.coloffs;
+		srcrow = &it->second.srcrow;
+	}
+	if (srcrow->size() < 2)
+		return;
+	// s, t: 2^32 per texel of LOD 0; this LOD's texels, bilinear (half a texel off)
+	double const scale = 1.0 / (4294967296.0 * double(1 << ((tmu.read(voodoo::voodoo_regs::reg_tLOD) & 0x3f) >> 2)));
+	s32 const axi = m_reg.ax() >> 4, ayi = m_reg.ay() >> 4;
+	float const x0 = std::min({vert[0].x, vert[1].x, vert[2].x}), x1 = std::max({vert[0].x, vert[1].x, vert[2].x});
+	float const y0 = std::min({vert[0].y, vert[1].y, vert[2].y}), y1 = std::max({vert[0].y, vert[1].y, vert[2].y});
+	s32 const ka = s32(std::ceil(y0 - 0.5f)), kb = s32(std::ceil(y1 - 0.5f)) - 1;
+	if (kb < ka)
+		return;
+	auto row = [&](s32 k) {                     // the frame row target row k samples
+		double const iy = (double(poly.startt0) + double(k - ayi) * double(poly.dt0dy)) * scale - 0.5;
+		s32 const r = std::clamp(s32(std::floor(iy)), 0, s32(srcrow->size()) - 2);
+		double const a = (*srcrow)[r], b = (*srcrow)[r + 1];
+		return a + (b - a) * (iy - r);
+	};
+	soft_piece t;
+	t.x0 = x0; t.x1 = x1; t.y0 = y0; t.y1 = y1;
+	t.pb = double(poly.ds0dx) * scale;
+	t.pa = coloffs + (double(poly.starts0) - double(axi) * double(poly.ds0dx)) * scale - 0.5;
+	t.qb = kb > ka ? (row(kb) - row(ka)) / double(kb - ka) : 0.0;
+	t.qa = row(ka) - t.qb * ka;
+	auto &st = m_soft_targets[dest];
+	if (st.swap != g_voodoo_swaps)
+	{
+		st.swap = g_voodoo_swaps;
+		st.tiles.clear();
+	}
+	if (st.tiles.empty() || st.tiles.back().x0 != x0 || st.tiles.back().y0 != y0 || st.tiles.back().x1 != x1)
+		st.tiles.push_back(t);
+}
+
+// is this a quad of the soft focus? Then map: its texture coordinates into the target, and the
+// target's pixels into the frame on either side (the edge tiles) and in Y (fitted over the tiles)
+bool voodoo_1_device::soft_quad(voodoo::poly_data const &poly, voodoo::voodoo_renderer::vertex_t const *vert, soft_map &map)
+{
+	extern unsigned long long g_voodoo_swaps;
+	if (m_blur_frame_swap != g_voodoo_swaps || poly.dw0dx != 0 || poly.dw0dy != 0 || poly.dt0dx != 0 ||
+		poly.ds0dy != 0 || poly.ds0dx <= 0 || poly.dt0dy == 0)
+		return false;
+	auto const alphamode = m_reg.alpha_mode();
+	auto const fbzmode = m_reg.fbz_mode();
+	// (the game's quads test the depth, at the near plane, but do not write it: the margins skip the test)
+	if (!alphamode.alphablend() || alphamode.srcrgbblend() != 1 || alphamode.dstrgbblend() != 5 ||
+		(fbzmode.enable_depthbuf() && fbzmode.aux_buffer_mask()))
+		return false;
+	float const x0 = std::min({vert[0].x, vert[1].x, vert[2].x}), x1 = std::max({vert[0].x, vert[1].x, vert[2].x});
+	float const y0 = std::min({vert[0].y, vert[1].y, vert[2].y}), y1 = std::max({vert[0].y, vert[1].y, vert[2].y});
+	if (x0 > 0.5f || x1 < m_display_w - 0.5f || y0 > 0.5f || y1 < 383.5f)
+		return false;
+	auto const &tmu = m_tmu[0].regs();
+	if (((tmu.read(voodoo::voodoo_regs::reg_tLOD) & 0x3f) >> 2) != 0)
+		return false;
+	auto it = m_soft_targets.find(tmu.texture_baseaddr());
+	if (it == m_soft_targets.end() || it->second.swap != g_voodoo_swaps || it->second.tiles.empty())
+		return false;
+	s32 const axi = m_reg.ax() >> 4, ayi = m_reg.ay() >> 4;
+	double const unit = 1.0 / 4294967296.0;
+	map.qxb = float(double(poly.ds0dx) * unit);
+	map.qxa = float((double(poly.starts0) - double(axi) * double(poly.ds0dx)) * unit - 0.5);
+	map.qyb = float(double(poly.dt0dy) * unit);
+	map.qya = float((double(poly.startt0) - double(ayi) * double(poly.dt0dy)) * unit - 0.5);
+	// the target rows this quad samples, and the tiles there
+	float const ka = std::min(map.qya, map.qya + map.qyb * 384), kb = std::max(map.qya, map.qya + map.qyb * 384) + 1;
+	soft_piece const *left = nullptr, *right = nullptr;
+	double sk = 0, sq = 0, skk = 0, skq = 0, cnt = 0;
+	for (auto const &t : it->second.tiles)
+	{
+		if (t.y1 <= ka || t.y0 >= kb)
+			continue;
+		if (!left || t.x0 < left->x0) left = &t;
+		if (!right || t.x1 > right->x1) right = &t;
+		for (double k : { std::ceil(t.y0 - 0.5), std::ceil(t.y1 - 0.5) - 1 })
+		{
+			double const q = t.qa + t.qb * k;
+			sk += k; sq += q; skk += k * k; skq += k * q; cnt += 1;
+		}
+	}
+	if (!left || cnt < 2 || cnt * skk - sk * sk == 0)
+		return false;
+	map.pla = float(left->pa); map.plb = float(left->pb);
+	map.pra = float(right->pa); map.prb = float(right->pb);
+	map.qb = float((cnt * skq - sk * sq) / (cnt * skk - sk * sk));
+	map.qa = float((sq - map.qb * sk) / cnt);
+	return true;
+}
+
+void voodoo_1_device::soft_margins(u16 *target, soft_map const &map)
+{
+	s32 const n = m_hires_scale, m = m_wide, hrow = s32(m_renderer->rowpixels() + 2 * m) * n;
+	s32 const rows = s32(m_blur_frame.size() / hrow), nrows = rows / n;
+	auto const fbzmode = m_reg.fbz_mode();
+	s32 const yorigin = m_renderer->yorigin();
+	// the picture's rows in the target (the Y origin counts them from the bottom)
+	s32 const r0 = std::max(0, fbzmode.y_origin() ? (yorigin + 1 - 384) * n : 0), r1 = std::min(rows, r0 + 384 * n);
+	if (r1 <= r0 || m <= 0 || nrows <= 0)
+		return;
+	m_renderer->wait("soft_margins");
+	auto clamp8 = [](s32 v) { return std::clamp(v >> 12, 0, 255); };
+	s32 const sa = clamp8(m_reg.start_a()), ir = clamp8(m_reg.start_r()), ig = clamp8(m_reg.start_g()), ib = clamp8(m_reg.start_b());
+	auto native = [&](s32 c, s32 r) {          // a native pixel of the frame, as the blits read it
+		c = std::clamp(c, -m, s32(m_display_w) + m - 1);
+		r = std::clamp(r, 0, nrows - 1);
+		return m_shared->rgb565[m_blur_frame[size_t(r) * n * hrow + size_t(c + m) * n]];
+	};
+	auto rowy = [&](s32 y) {                   // target row -> the quad's screen Y (native, continuous)
+		float const rn = (float(y) + 0.5f) / float(n) - 0.5f;
+		return fbzmode.y_origin() ? float(yorigin) - rn : rn;
+	};
+	float const qy0 = map.qya + map.qyb * rowy(r0), qy1 = map.qya + map.qyb * rowy(r1 - 1);
+	s32 const kmin = s32(std::floor(std::min(qy0, qy1))), kmax = s32(std::floor(std::max(qy0, qy1))) + 1, nk = kmax - kmin + 1;
+	std::vector<float> grid;
+	for (s32 side = 0; side < 2; side++)
+	{
+		s32 const xa = side ? (m_display_w + m) * n : 0, xb = side ? hrow : m * n;
+		float const pa = side ? map.pra : map.pla, pb = side ? map.prb : map.plb;
+		auto qx = [&](s32 x) { return map.qxa + map.qxb * ((float(x) + 0.5f) / float(n) - 0.5f - float(m)); };
+		s32 const jmin = s32(std::floor(std::min(qx(xa), qx(xb - 1)))), jmax = s32(std::floor(std::max(qx(xa), qx(xb - 1)))) + 1, nj = jmax - jmin + 1;
+		// the target's pixels here: bilinear samples of the frame through the edge tile's mapping
+		grid.assign(size_t(nj) * nk * 3, 0.0f);
+		for (s32 k = 0; k < nk; k++)
+		{
+			float const fr = map.qa + map.qb * float(kmin + k), rf = std::floor(fr), wr = fr - rf;
+			for (s32 j = 0; j < nj; j++)
+			{
+				float const fc = pa + pb * float(jmin + j), cf = std::floor(fc), wc = fc - cf;
+				rgb_t const a = native(s32(cf), s32(rf)), b = native(s32(cf) + 1, s32(rf));
+				rgb_t const c = native(s32(cf), s32(rf) + 1), d = native(s32(cf) + 1, s32(rf) + 1);
+				float *o = &grid[(size_t(k) * nj + j) * 3];
+				o[0] = (a.r() + (b.r() - a.r()) * wc) * (1 - wr) + (c.r() + (d.r() - c.r()) * wc) * wr;
+				o[1] = (a.g() + (b.g() - a.g()) * wc) * (1 - wr) + (c.g() + (d.g() - c.g()) * wc) * wr;
+				o[2] = (a.b() + (b.b() - a.b()) * wc) * (1 - wr) + (c.b() + (d.b() - c.b()) * wc) * wr;
+			}
+		}
+		for (s32 y = r0; y < r1; y++)
+		{
+			float const ky = std::clamp(map.qya + map.qyb * rowy(y) - float(kmin), 0.0f, float(nk - 1));
+			s32 const k0 = std::min(s32(ky), nk - 2 < 0 ? 0 : nk - 2), k1 = std::min(k0 + 1, nk - 1);
+			float const wy = ky - float(k0);
+			voodoo::dither_helper const dither(y, fbzmode);
+			u16 *dst = &target[size_t(y) * hrow];
+			for (s32 x = xa; x < xb; x++)
+			{
+				float const jx = std::clamp(qx(x) - float(jmin), 0.0f, float(nj - 1));
+				s32 const j0 = std::min(s32(jx), nj - 2 < 0 ? 0 : nj - 2), j1 = std::min(j0 + 1, nj - 1);
+				float const wx = jx - float(j0);
+				float const *a = &grid[(size_t(k0) * nj + j0) * 3], *b = &grid[(size_t(k0) * nj + j1) * 3];
+				float const *c = &grid[(size_t(k1) * nj + j0) * 3], *d = &grid[(size_t(k1) * nj + j1) * 3];
+				auto lerp = [&](int i) { return s32((a[i] + (b[i] - a[i]) * wx) * (1 - wy) + (c[i] + (d[i] - c[i]) * wx) * wy + 0.5f); };
+				rgb_t const dc = m_shared->rgb565[dst[x]];
+				auto mix = [sa](s32 sc, s32 it, s32 dv) { return std::min(255, ((sc * (it + 1) >> 8) * (sa + 1) + dv * (256 - sa)) >> 8); };
+				dst[x] = dither.pixel(x, mix(lerp(0), ir, dc.r()), mix(lerp(1), ig, dc.g()), mix(lerp(2), ib, dc.b()));
+			}
+		}
+	}
+}
+
 // the emulated cost of a scaled or widened draw: that of the native 4:3 picture
 s32 voodoo_1_device::hires_native_pixels(s32 pixels) const
 {
@@ -3312,17 +3521,40 @@ s32 voodoo_1_device::triangle()
 	vert[2].x = float(m_reg.cx()) * (1.0f / 16.0f);
 	vert[2].y = float(m_reg.cy()) * (1.0f / 16.0f);
 
+	// recomp: widescreen: the off-screen targets drawn in this frame, the tiles of Xtrial's soft
+	// focus and its quads
+	soft_map soft;
+	bool is_soft = false;
+	if (m_wide && poly.tex0 != nullptr && m_blur_frame_swap == g_voodoo_swaps)
+	{
+		u32 dest;
+		if (note_offscreen(poly.destbase, dest))
+			soft_tile(poly, vert, dest);
+		else
+			is_soft = soft_quad(poly, vert, soft);
+	}
+
 	s32 pixels = 0;
 	if (m_gpu != nullptr)
+	{
+		if (is_soft)
+			gpu_soft_margins(poly, soft);
 		pixels = gpu_triangle(poly, vert);      // recomp: the GPU renderer draws it
+	}
 	if (m_gpu == nullptr || gpu_shadow())      // (both while capturing, RT_GPU_CAPTURE)
 	{
 		// recomp: in widescreen, a quad of Thrill Drive 2's motion blur is drawn by blur_quad over the
-		// whole picture (it then needs no rasterizing)
+		// whole picture (it then needs no rasterizing); one of Xtrial's soft focus is drawn by the
+		// game over the 4:3 picture, and its margins below
+		u16 *soft_target = nullptr;
 		if (m_wide && poly.tex0 != nullptr && !m_blur_tex.empty())
 			if (u16 *target = hires_target(poly.destbase))
+			{
 				if (blur_quad(poly, vert, target))
 					return TRIANGLE_SETUP_CLOCKS + 256 * 128;
+				if (is_soft && !m_blur_frame.empty())
+					soft_target = target;
+			}
 
 		// recomp: a displayed colour buffer may be rendered at a higher resolution
 		hires_scale_poly(poly, vert);
@@ -3332,6 +3564,14 @@ s32 voodoo_1_device::triangle()
 		pixels = m_renderer->enqueue_triangle(poly, vert);
 		if (poly.bufwidth)
 			pixels = hires_native_pixels(pixels);
+		// after the game's triangle is queued: the margins wait for the renderer, which would
+		// otherwise release the texture state this triangle was set up with
+		if (soft_target != nullptr && (m_soft_swap != g_voodoo_swaps || m_soft_ds != poly.ds0dx))
+		{
+			m_soft_swap = g_voodoo_swaps;       // the other triangle of the quad: already drawn
+			m_soft_ds = poly.ds0dx;
+			soft_margins(soft_target, soft);
+		}
 	}
 
 	// update stats

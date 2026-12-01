@@ -76,7 +76,8 @@ technical design is in [ARCHITECTURE.md](ARCHITECTURE.md).
     default). With EXTRA SOFT, half of the stick's travel turns the wheel an eighth, for finer
     steering near the centre; full travel is still full lock. And the rumble strength, from
     OFF to 4.0X (1.0X by default; see [Rumble](#rumble)). Also in the pause menu, and they
-    apply at once.
+    apply at once. On Windows also the wheel's force feedback and INPUT MAPPING, the bindings
+    of every action (see [Steering wheels](#steering-wheels-and-force-feedback)).
 - **Saving the options:** game and sound options are the game's own TEST MODE settings, stored
   in its NVRAM. The game reads them only at boot, so on leaving OPTIONS it restarts, which takes
   a few seconds. Display options are saved in `<executable>_enhanced_settings.ini`
@@ -139,7 +140,7 @@ technical design is in [ARCHITECTURE.md](ARCHITECTURE.md).
 - **Deluxe cabinet:** in every version the enhanced mode declares the cabinet with the
   force-feedback steering wheel and the handbrake, as Thrill Drive 2 JAA and AAA and GTI Club 2
   JAB have. Thrill Drive 2 EBB and GTI Club 2 EAA then have the handbrake, and the game sends its
-  force feedback (to nothing yet: wheels and gamepad rumble are still to come). The classic mode
+  force feedback, to a wheel's motor and as gamepad rumble. The classic mode
   keeps each version's own cabinet.
 - **Separate saves:** the enhanced mode keeps its own NVRAM, `<executable>_enhanced_nvram.bin`,
   so it never changes the classic mode's settings. Delete that file to set it up again.
@@ -181,6 +182,94 @@ everything held. These variables tune it (classic mode too), for example
 | `RT_STEER_SPEED`      | `4`     | 1–100 | steering travel per second, centre to full lock          |
 
 F9 logs the raw stick and the steering sent to the game, ten times a second.
+
+### Steering wheels and force feedback
+
+The ports use every USB game device that is attached: a wheel base, pedals, a shifter, a
+handbrake, a button box, an arcade encoder. On Windows through DirectInput; on macOS and Linux
+through SDL. Gamepads keep the layout above (and their rumble).
+
+- **A wheel works when it is plugged in**: its first axis steers, with full
+  lock at 30% of its turn (about 270 degrees in all on a 900 degree wheel, as on a cabinet;
+  STEERING RANGE changes it), its pedals are the accelerator, the brake and, the clutch, the
+  handbrake; its D-pad moves through the menus and the selections; a Logitech wheel's paddles
+  shift up (right) and down (left), and the Logitech H shifter's gears are GEAR 1 to 6; on a
+  G920 or a G923 for Xbox, A is START and confirms in the menus, B goes back, the menu button
+  pauses. Each of
+  these is set only while the action has nothing but keys, so what you bind yourself stays.
+- **Tested with a Logitech G920** on Windows, macOS and Linux: steering, pedals, paddles,
+  buttons and force feedback.
+  - Windows: the G920 and the G923 for Xbox start in Xbox mode, where Windows sees them as a
+    gamepad (USB id `046D:C261` for the G920). Logitech G HUB switches them to wheel mode
+    (`046D:C262`): install it, then plug the wheel in again. In `joy.cpl` the wheel then shows
+    as "Logitech G HUB G920 Driving Force Racing Wheel USB".
+  - Linux: the kernel's driver gives the force feedback; where it does not start (the G920 on
+    kernel 7.3), `70-viper-wheels.rules` is needed (below, under force feedback).
+- **An H shifter** (GEAR 1-6): the cabinets have a sequential lever, so the port shifts up or
+  down for you until the game is in the gear you put the lever in (GTI Club 2 and Thrill Drive 2
+  with the manual gearbox, five gears: sixth is fifth, there is no reverse). In neutral nothing
+  happens. In Thrill Drive 2 the manual gearbox is chosen by holding SHIFT UP (a paddle) when
+  you confirm the car. Xtrial's lever leans the truck, so the shifter does nothing there.
+
+- **INPUT MAPPING** (OPTIONS → CONTROLS, or the pause menu's CONTROLS) lists the driving
+  actions: the steering axis, steer left and right, accelerator, brake, handbrake, shift up and
+  down, GEAR 1 to 6, and the pause. START, COIN, TEST, SERVICE and the menus keep the keys of
+  the table above (and A, B and the D-pad on a G920 or G923 for Xbox). Enter on an action waits
+  ten seconds for a key, a button, a hat direction or an axis and adds it; Left removes the last
+  one; Esc cancels. Each action takes up to four bindings, from any devices: the keyboard and a
+  wheel together, two shifters, and so on. RESET TO DEFAULTS brings back the keys of the table
+  above.
+  - An axis is learned as it is bound: which way it moves, and whether it rests at one end (a
+    pedal) or in the middle. For the steering axis, turn the wheel to the right.
+  - The menus keep their own keys (arrows, WASD, Enter, 1, Backspace, Esc), which cannot be
+    taken away; the menu actions are for a wheel's buttons and hat.
+  - The devices found are listed below the actions as J1, J2, ..., as the bindings name them.
+- **The devices are remembered** by their USB ids and product name, not by the order the system
+  lists them in, in `<executable>_controls.ini` next to the executable (`td2_controls.ini`),
+  shared by the enhanced and the classic mode. The file can be edited by hand; its comments
+  give the format.
+- **A base that is two devices.** A Fanatec base shows up in Windows as two devices with the
+  same name, and only one of them has the motor (not always the one that steers). Both are
+  kept and told apart by their shape (`FANATEC Wheel [A8 B108]`), and the force feedback looks
+  for the motor among the devices of the same name: the one on which the effect really starts
+  is used.
+- **Force feedback** is the game's own. The games drive the cabinet's steering motor (on or
+  off, left or right, a torque of 0 to 15), and that command becomes a constant force on the
+  wheel's motor: the centring, the kerbs and the crashes come from the game. It plays in a
+  race and stops in the menus, in the pause and when the window loses the focus. The cabinet's
+  spring is there too, always: the wheel comes back to the centre also when the game's motor is
+  off (the car in the air), with the same strength setting.
+  - WHEEL FORCE FEEDBACK is its strength in percent: 100 is the cabinet motor's torque as it
+    is, 0 turns it off, up to 200. It starts at 60: the full torque felt too strong on a G920.
+  - FFB DEVICE is AUTO (the steering device and those of the same name, else the first device
+    with a motor) or one device.
+  - FFB DIRECTION: if the wheel pulls away from the centre instead of towards it, switch it to
+    INVERTED, or let DETECT FFB DIRECTION find it: it pushes the wheel briefly and watches which
+    way it turns (let go of the wheel; nothing has to be bound for it).
+  - TEST FFB shakes the wheel for a moment; its value says OK, or why no motor was found
+    (another program holding the wheel is the usual reason).
+  - On Linux the force feedback goes through the kernel's driver of the wheel. macOS has no
+    force feedback driver for wheels, so the ports speak the wheel's own protocol: the Logitech
+    wheels for now (G920 and G923 Xbox, checked on a G920; G25, G27, G29, Driving Force GT and
+    older, not checked yet). Other makes steer and brake on macOS, without force feedback.
+  - On Linux the ports speak that protocol too when the kernel's driver gives no force feedback.
+    On kernel 7.3 the G920's and the G923 for Xbox's does not start (`Unable to initialize force
+    feedback support, errno -110` in `dmesg`: a regression of 7.3, 7.2 is fine). The protocol
+    goes through the wheel's `/dev/hidraw` node, which most distributions give to root only:
+    TEST FFB then says NO HID PERMISSION. The Linux package holds `70-viper-wheels.rules`
+    (`dist/` in the repository), which gives the node to the user at the computer:
+    `sudo cp 70-viper-wheels.rules /etc/udev/rules.d/`, then
+    `sudo udevadm control --reload && sudo udevadm trigger`, and plug the wheel in again.
+- WHEEL RANGE is the part of the axis that is full lock, in percent (lower it on a 900 degree
+  wheel, or set the rotation in the wheel's own software: the cabinets turn about 270
+  degrees); WHEEL DEAD ZONE a dead zone around the centre.
+- PEDAL CALIBRATION, for pedals that do not reach the end of their axis (a brake stopped by a
+  rubber bumper). Feet off the pedals and OK; then press each pedal
+  once, as far as in your hardest braking, and let it go: its bar shows where it went, and its
+  name turns green when it is taken. OK saves, BACK cancels. A pedal not pressed keeps what it
+  had; the brake is then full at 80% of the travel taken.
+- A device with bindings is no longer used as a gamepad too. Linux and macOS have no device
+  backend yet: there the keyboard bindings of the file work, wheels do not.
 
 ### Rumble
 

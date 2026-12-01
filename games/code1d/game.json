@@ -1,0 +1,439 @@
+{
+  "id": "code1d",
+  "title": "Code One Dispatch",
+  "aka": [],
+  "version": "Ver 1.21 (ver UAD)",
+  "year": 2000,
+  "mame_set": "code1d",
+  "binary": "code1d",
+  "status": "in progress",
+  "files": {
+    "chd": {
+      "name": "922d02.chd",
+      "dir": "code1d",
+      "sha1": "01f35e324c9e8567da0f51b3e68fff1562c32116",
+      "sha1_note": "internal CHD SHA1 (chdman info)"
+    },
+    "nvram": {
+      "name": "m48t58_uad.u39",
+      "dir": "code1d",
+      "sha1": "10b1e68d409edeca5af70aff1146b7373eeb3864"
+    },
+    "bios": {
+      "name": "941b01.u25",
+      "dir": "kviper",
+      "sha1": "66ff268d5bf78fbfa48cdc3e1b08f8956cfd6cfb"
+    },
+    "ds2430": {
+      "name": "ds2430_code1d2.u3",
+      "dir": "code1d",
+      "sha1": "0c36ddf1e0c4dc6f6b46ec73d3e86eb58247fa42",
+      "sha1_note": "the game's own DS2430 (MAME: BAD_DUMP)"
+    }
+  },
+  "modules": [
+    {
+      "name": "game",
+      "prefix": "g",
+      "path": "game/prog.zin",
+      "layout": "app"
+    },
+    {
+      "name": "fpga",
+      "prefix": "fp",
+      "path": "fpga/prog.zin",
+      "layout": "app"
+    },
+    {
+      "name": "gl",
+      "prefix": "gl",
+      "path": "gl/prog.zin",
+      "layout": "lib"
+    },
+    {
+      "name": "grphinit",
+      "prefix": "gi",
+      "path": "grphinit/prog.zin",
+      "layout": "lib"
+    },
+    {
+      "name": "sound",
+      "prefix": "s",
+      "path": "sound/prog.zin",
+      "layout": "lib"
+    }
+  ],
+  "hints": {
+    "gl": {
+      "local_indirect": {
+        "0x210a8": {
+          "note": "the command-list dispatcher (Thrill Drive 2's at 0x211c8): bctr from the loop at 0x21080 into 32-byte handlers from 0x20720",
+          "slots": [
+            "0x20720",
+            "0x21080",
+            32
+          ],
+          "targets": [
+            "0x21080"
+          ]
+        }
+      }
+    },
+    "game": {
+      "local_indirect": {
+        "0x77ba0": {
+          "note": "bctr into one of 9 blocks of 32 bytes (index 0-8, a byte of the object at 0x284(r2)); each reads a byte from its own table",
+          "slots": [
+            "0x77c38",
+            "0x77d38",
+            32
+          ]
+        }
+      }
+    }
+  },
+  "inputs": {
+    "defaults": [
+      255,
+      255,
+      70,
+      255,
+      255,
+      255,
+      255,
+      255
+    ],
+    "defaults_note": "IN2 0x46 (MAME's code1d ports): DIP SW:4 On (bit 0 clear; off, the game stays on a blue screen), SW:2 calibrate the controls on boot (bit 2 set; without it the analog inputs do not work in a race), SW:1 memory card check off (bit 3 clear), bit 6 set (clear loads a disk copier)",
+    "analog_rest": [
+      0,
+      -200,
+      -200,
+      0
+    ],
+    "motor_check": true,
+    "motor_check_note": "DEVICE CHECK at every boot: the game ramps the K-type motor's torque every 0.5 s, left to the end stop, right to the end stop, back towards the centre, then switches it off (about 4.5-24.5 s); a wheel that does not move ends in DEVICE ERROR / STEERING WHEEL. The runtime turns a virtual wheel with the motor until then (hw.c), the player's wheel left still. With SW:2 (calibrate on boot) the check also takes the steering's ends and the pedals' rest"
+  },
+  "nvram_options": {
+    "start": "0xdc",
+    "checksum": "0x12e",
+    "copy": "0x1000",
+    "note": "TEST MODE option block: big-endian 16-bit words from start to the checksum word (included) sum to 0xffff; the game keeps a second copy at +0x1000. SOUND OPTIONS are all in 0x110 (volume, attract sound, sirens, BGM)"
+  },
+  "calibration": {
+    "nvram_set": {
+      "0x110": "0x91"
+    },
+    "nvram_note": "no script: the controls are taken at every boot (DEVICE CHECK). Written into the starting NVRAM: SOUND OPTIONS volume 18, SOUND IN ATTRACT MODE ALL THE TIME, SIREN IN ATTRACT MODE ON, BGM IN GAME MODE ON, SIREN IN GAME MODE ON (the byte as TEST MODE saved it; the dump has 0x0c). GAME OPTIONS are the dump's: difficulties 4 MEDIUM, bonus credits 4 MEDIUM and ON, VIOLENT MODE NORMAL, MPH, SIREN FLASH ALL THE TIME, MOTOR POWER LEVEL MEDIUM"
+  },
+  "enhanced": {
+    "free_play": {
+      "addr": "0x118",
+      "mask": "0x80",
+      "note": "TEST MODE COIN OPTIONS, FREE PLAY: bit 7 of 0x118 (found by saving it from TEST MODE)"
+    },
+    "blank_strings": [
+      {
+        "addr": "0xaebf8",
+        "text": "FREE PLAY"
+      },
+      {
+        "addr": "0xaec68",
+        "text": "PRESS START BUTTON"
+      }
+    ],
+    "hooks": {
+      "game": {
+        "0x5e2b4": "attract",
+        "0x5e468": "attract",
+        "0x9da14": "name_index",
+        "0x9d798": "name_confirm"
+      },
+      "gl": {
+        "0x214b0": "projection",
+        "0x217d4": "projection",
+        "0x21848": "projection",
+        "0x28cc0": "projection",
+        "0x213a0": "viewport",
+        "0x28f04": "viewport",
+        "0x206e0": "interp_flush",
+        "0x28934": "interp_swap"
+      }
+    },
+    "hooks_note": "game: attract = the return of the credit display's message (0x5e180, the string block at TOC+0x30c = 0xaebf8, FREE PLAY first) with PRESS START BUTTON, taken in free play (credits -1); and the corner credit display's join (0x5e468, after its free-play branch), which also runs on the rankings, where the message is not shown (the menu went away there). gl: Thrill Drive 2's library at other addresses (matched by the code around each of its hooks); the viewport at 0x2940, the projection slot at 0x3452",
+    "interp": {
+      "call_op": "0x3b",
+      "note": "as Thrill Drive 2"
+    },
+    "widescreen": {
+      "proj_matrix": "0x26dc",
+      "proj_frustum": "0x270c",
+      "proj_slot": "0x3452",
+      "viewport": "0x2940",
+      "note": "Thrill Drive 2's gl state, the current slot at 0x3452 and the viewport at 0x2940"
+    },
+    "font": {
+      "note": "the game's font (INSERT COIN[S], rankings), an AI44 texture (alpha in the high nibble) resident in the VRAM at 0xc900, 256x128, 10 cells of 24x24 a row; no file it can be read from, so it is copied from the VRAM once its CRC-32 matches",
+      "vram": {
+        "addr": "0xc900",
+        "crc": "0x40fa706a"
+      },
+      "width": 256,
+      "page_height": 128,
+      "sizes": {
+        "large": {
+          "cell": [
+            24,
+            24
+          ],
+          "scale": 1.1,
+          "rows": [
+            [
+              8,
+              "0123456789"
+            ],
+            [
+              32,
+              "ABCDEFGHIJ"
+            ],
+            [
+              56,
+              "KLMNOPQRST"
+            ],
+            [
+              80,
+              "UVWXYZ'\"[]"
+            ],
+            [
+              104,
+              "!?/·,.+-=$"
+            ]
+          ]
+        },
+        "medium": {
+          "cell": [
+            24,
+            24
+          ],
+          "scale": 0.85,
+          "rows": [
+            [
+              8,
+              "0123456789"
+            ],
+            [
+              32,
+              "ABCDEFGHIJ"
+            ],
+            [
+              56,
+              "KLMNOPQRST"
+            ],
+            [
+              80,
+              "UVWXYZ'\"[]"
+            ],
+            [
+              104,
+              "!?/·,.+-=$"
+            ]
+          ]
+        },
+        "small": {
+          "cell": [
+            24,
+            24
+          ],
+          "scale": 0.65,
+          "rows": [
+            [
+              8,
+              "0123456789"
+            ],
+            [
+              32,
+              "ABCDEFGHIJ"
+            ],
+            [
+              56,
+              "KLMNOPQRST"
+            ],
+            [
+              80,
+              "UVWXYZ'\"[]"
+            ],
+            [
+              104,
+              "!?/·,.+-=$"
+            ]
+          ]
+        }
+      }
+    },
+    "game_options": [
+      {
+        "page": "game",
+        "label": [
+          "CODE ONE MODE",
+          "MODALITA CODE ONE"
+        ],
+        "addr": "0x114",
+        "size": 2,
+        "shift": 6,
+        "bits": 3,
+        "min": 0,
+        "max": 7,
+        "values": "difficulty"
+      },
+      {
+        "page": "game",
+        "label": [
+          "NORMAL MODE",
+          "MODALITA NORMALE"
+        ],
+        "addr": "0x114",
+        "size": 1,
+        "shift": 5,
+        "bits": 3,
+        "min": 0,
+        "max": 7,
+        "values": "difficulty"
+      },
+      {
+        "page": "game",
+        "label": [
+          "VIOLENCE",
+          "VIOLENZA"
+        ],
+        "addr": "0x115",
+        "size": 1,
+        "shift": 5,
+        "bits": 1,
+        "min": 0,
+        "max": 1,
+        "values": [
+          [
+            "MILD",
+            "LIEVE"
+          ],
+          [
+            "NORMAL",
+            "NORMALE"
+          ]
+        ]
+      },
+      {
+        "page": "game",
+        "label": [
+          "SPEEDOMETER",
+          "TACHIMETRO"
+        ],
+        "addr": "0x115",
+        "size": 1,
+        "shift": 4,
+        "bits": 1,
+        "min": 0,
+        "max": 1,
+        "values": [
+          [
+            "KMH",
+            "KMH"
+          ],
+          [
+            "MPH",
+            "MPH"
+          ]
+        ]
+      },
+      {
+        "page": "sound",
+        "label": [
+          "ATTRACT SOUND",
+          "SUONO ATTRACT"
+        ],
+        "addr": "0x110",
+        "size": 1,
+        "shift": 1,
+        "bits": 2,
+        "min": 0,
+        "max": 2,
+        "values": [
+          [
+            "ALWAYS",
+            "SEMPRE"
+          ],
+          [
+            "ONE IN FOUR",
+            "UNA SU QUATTRO"
+          ],
+          [
+            "OFF",
+            "MAI"
+          ]
+        ]
+      },
+      {
+        "page": "sound",
+        "label": [
+          "SIREN IN ATTRACT",
+          "SIRENA ATTRACT"
+        ],
+        "addr": "0x110",
+        "size": 1,
+        "shift": 0,
+        "bits": 1,
+        "min": 0,
+        "max": 1,
+        "values": "offon"
+      },
+      {
+        "page": "sound",
+        "label": [
+          "MUSIC IN GAME",
+          "MUSICA IN GIOCO"
+        ],
+        "addr": "0x111",
+        "size": 1,
+        "shift": 7,
+        "bits": 1,
+        "min": 0,
+        "max": 1,
+        "values": "offon"
+      },
+      {
+        "page": "sound",
+        "label": [
+          "SIREN IN GAME",
+          "SIRENA IN GIOCO"
+        ],
+        "addr": "0x111",
+        "size": 1,
+        "shift": 6,
+        "bits": 1,
+        "min": 0,
+        "max": 1,
+        "values": "offon"
+      },
+      {
+        "page": "sound",
+        "label": [
+          "VOLUME",
+          "VOLUME"
+        ],
+        "addr": "0x110",
+        "size": 1,
+        "shift": 3,
+        "bits": 5,
+        "min": 0,
+        "max": 30
+      }
+    ],
+    "game_options_note": "TEST MODE GAME OPTIONS and SOUND OPTIONS, each found by changing it in TEST MODE and saving: 0x114-0x115 as a big-endian word, NORMAL MODE DIFFICULTY bits 13-15, CODE ONE MODE DIFFICULTY bits 6-8 (0-7 shown 1-8), SINGLE MODE BONUS CREDIT 0x114 bits 2-4, LINK MODE BONUS CREDIT 0x114 bit 1, VIOLENT MODE 0x115 bit 5 (1 NORMAL, 0 MILD), SPEED METER DISPLAY 0x115 bit 4 (1 MPH, 0 KM/H), SIREN FLASH 0x115 bits 2-3, MOTOR POWER LEVEL 0x115 bits 0-1, GAME CONTINUE PERIOD 0x116; SOUND: 0x110 volume bits 3-7, attract sound bits 1-2 (0 all the time), siren in attract bit 0, 0x111 BGM in game bit 7, siren in game bit 6",
+    "test_menu_game_mode": 11,
+    "name_entry": {
+      "note": "ranking name entry (the state at *(TOC+0x24c)): 0x9d940 takes the character from the steering (or steps it with the buttons) into r30, written to +0x25 right after 0x9da14; at 0x9d798 r31 is the confirmation (a button of the mask 0x418, or the accelerator pressed after a release, the flag +0x24). The wheel (TOC+0x250 + 0x24c) is these characters, then < (DEL) and > (END)",
+      "chars": "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-",
+      "index_reg": 30,
+      "confirm_reg": 31
+    }
+  }
+}
