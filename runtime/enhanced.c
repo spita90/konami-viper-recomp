@@ -1077,7 +1077,9 @@ static int main_items(int *items) {
     return n;
 }
 static volatile int g_extra_cursor;
-#define MENU_GRACE_FRAMES 300      /* the Konami logo gap in the attract loop lasts about 4 s */
+/* the menu stays up this long without the attract hook (the profile's menu_grace_frames, 300 by
+ * default: Thrill Drive 2's Konami logo gap lasts about 4 s) */
+#define MENU_GRACE_FRAMES GAME_ENH_MENU_GRACE_FRAMES
 #define START_HOLD_FRAMES 12
 
 static volatile int g_screen, g_cursor, g_quit;
@@ -1135,7 +1137,7 @@ void enh_set_headless(int on) { g_headless = on; }
 #define BOOT_TURBO_LIMIT 60          /* emulated seconds: never keep a LOADING screen forever */
 int enh_turbo(void) {
     if (GAME_MOTOR_CHECK && hw_boot_check_active()) return 1;     /* both modes */
-#ifdef GAME_ENH_HOOK_ATTRACT
+#ifdef GAME_ENH_HAS_HOOK_ATTRACT          /* not GAME_ENH_HOOK_ATTRACT: Code One Dispatch has two */
     if (!g_enhanced || !g_font) return 0;
     if (g_apply || g_returning) return 1;
     return !g_booted && rt_now() < (uint64_t)BOOT_TURBO_LIMIT * CPU_HZ;

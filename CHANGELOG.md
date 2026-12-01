@@ -14,6 +14,11 @@ version can change the build, the profiles or the command-line options.
   frame in 27 missed its vsync). With NVIDIA's driver on Windows the frontend now waits for the
   GPU after each swap (`RT_GL_FINISH=0` turns that off, `=1` on with any GPU). Contributed by
   @Endprodukt in pull request #30: thank you!
+- Code One Dispatch, enhanced mode: MAIN MENU from the pause showed the cabinet's TEST MODE for
+  about 25 s instead of LOADING, and a change of settings restarted the game in sight. The
+  fast-forward behind LOADING looked for a single attract hook, and this game has two.
+- Code One Dispatch, enhanced mode: the menu went away on the white KONAMI screen of the attract
+  loop; it now stays up through it.
 
 ## [0.23.0] - 2026-11-30
 

@@ -74,7 +74,10 @@ The profile fields:
     flags, and the `handbrake_calibration` bytes written where the handbrake flag was 0;
   - `blank_strings`: game strings to empty in RAM (`addr`, `text`);
   - `hooks`: `{module: {"0xADDR": name}}`. The recompiler inserts `rt_hook(c, addr)` before the
-    instruction at each address; `GAME_ENH_HOOK_<NAME>` gives the runtime the address;
+    instruction at each address; `GAME_ENH_HOOK_<NAME>` gives the runtime the address of a name
+    used once, `GAME_ENH_HAS_HOOK_<NAME>` says the game has that hook at all (Code One Dispatch
+    has two `attract` hooks, so no `GAME_ENH_HOOK_ATTRACT`: `enh_turbo` tests the latter);
+  - `menu_grace_frames`: how long the menu stays up without the attract hook (300 by default);
   - `font`: the game font for the menus. `file` is in `work/<id>/fs/`. `pages` lists the offsets
     of A8 textures in that file (`width` × `page_height`), stacked vertically into one atlas.
     `sizes.large|medium|small` each give a `cell` grid, a `scale` and `rows` as
@@ -233,7 +236,8 @@ both boot, run their attract mode and start a mission, classic):
   (matched by the code around each of its hooks), the viewport at `0x2940`, the projection slot
   at `0x3452`; interp's list and FIFO words are at Thrill Drive 2's addresses. MAIN MENU from the
   pause goes through TEST MODE (GAME MODE is item 11; ACTION is IN4 bit 0, as SHIFT UP there):
-  leaving TEST MODE the game does not run the DEVICE CHECK again. OPTIONS: CODE ONE and NORMAL
+  leaving TEST MODE the game does not run the DEVICE CHECK again. The warning and KONAMI screens
+  of the attract loop run about 7.2 s without the attract hook: `menu_grace_frames` 540. OPTIONS: CODE ONE and NORMAL
   MODE difficulty, VIOLENCE (UAD), SPEEDOMETER, and the sound options, each found by changing it
   in TEST MODE and saving (the map is in the profile's `game_options_note`; UAB has no VIOLENT
   MODE and its SPEED METER is bit 5). Name entry on the keyboard: `0x9D940` takes the

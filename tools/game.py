@@ -362,6 +362,9 @@ def write_config_header(g, out):
         *[f"#define GAME_ENH_HOOK_{name.upper()} 0x{int(a, 16):08x}u"
           for mod in (enh.get('hooks') or {}).values() for a, name in mod.items()
           if sum(n == name for m in (enh.get('hooks') or {}).values() for n in m.values()) == 1],
+        # GAME_ENH_HAS_HOOK_<NAME>: the game has that hook, at one address or more
+        *[f"#define GAME_ENH_HAS_HOOK_{name.upper()} 1"
+          for name in sorted({n for m in (enh.get('hooks') or {}).values() for n in m.values() if n})],
         "#define GAME_ENH_HOOKS {" + "".join(f"{{0x{int(a, 16):08x}u, {c_str(name)}}}, "
                                              for mod in (enh.get('hooks') or {}).values()
                                              for a, name in mod.items()) + "{0, NULL}}",
@@ -384,6 +387,8 @@ def write_config_header(g, out):
         f"#define GAME_ENH_MENU_RIGHT {1 if enh.get('menu_side') == 'right' else 0}",
         # TEST MODE main menu index of GAME MODE: the pause menu's "main menu" returns to the attract through it
         f"#define GAME_ENH_TEST_GAME_MODE {enh.get('test_menu_game_mode', -1)}",
+        # how long the menu stays up without the attract hook (the attract loop's longest gap)
+        f"#define GAME_ENH_MENU_GRACE_FRAMES {int(enh.get('menu_grace_frames', 300))}",
         "#define GAME_ENH_BLANK_STRINGS {" + "".join(f"{{0x{int(b['addr'], 16):08x}u, {c_str(b['text'])}}}, " for b in blanks)
         + "{0, NULL}}",
         *modes_config(enh.get('modes')),

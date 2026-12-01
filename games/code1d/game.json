@@ -429,6 +429,8 @@
     ],
     "game_options_note": "TEST MODE GAME OPTIONS and SOUND OPTIONS, each found by changing it in TEST MODE and saving: 0x114-0x115 as a big-endian word, NORMAL MODE DIFFICULTY bits 13-15, CODE ONE MODE DIFFICULTY bits 6-8 (0-7 shown 1-8), SINGLE MODE BONUS CREDIT 0x114 bits 2-4, LINK MODE BONUS CREDIT 0x114 bit 1, VIOLENT MODE 0x115 bit 5 (1 NORMAL, 0 MILD), SPEED METER DISPLAY 0x115 bit 4 (1 MPH, 0 KM/H), SIREN FLASH 0x115 bits 2-3, MOTOR POWER LEVEL 0x115 bits 0-1, GAME CONTINUE PERIOD 0x116; SOUND: 0x110 volume bits 3-7, attract sound bits 1-2 (0 all the time), siren in attract bit 0, 0x111 BGM in game bit 7, siren in game bit 6",
     "test_menu_game_mode": 11,
+    "menu_grace_frames": 540,
+    "menu_grace_note": "the warning and KONAMI screens of the attract loop: about 7.2 s without the attract hook",
     "name_entry": {
       "note": "ranking name entry (the state at *(TOC+0x24c)): 0x9d940 takes the character from the steering (or steps it with the buttons) into r30, written to +0x25 right after 0x9da14; at 0x9d798 r31 is the confirmation (a button of the mask 0x418, or the accelerator pressed after a release, the flag +0x24). The wheel (TOC+0x250 + 0x24c) is these characters, then < (DEL) and > (END)",
       "chars": "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-",
