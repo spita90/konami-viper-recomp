@@ -2257,10 +2257,12 @@ Recompiled-side tools:
   the vsyncs and frames in between shown, and a second line: the swaps (average and longest, how
   far apart they return), the game's thread (time it waited for the lists, how far behind real
   time, resyncs, the frames in between's CPU time) and the audio frames missing;
-- `RT_GL_FINISH=1`: `glFinish` after each swap (a hard GPU sync). On Windows it is the default
-  (`RT_GL_FINISH=0` turns it off): on an NVIDIA driver at 60 Hz the swap returned at once and
-  the loop's turns came 8–25 ms apart, so 90 of 2400 frames in between missed their vsync in a
-  race; with it the turns are 16.4–17.0 ms apart and 7–10 miss;
+- `RT_GL_FINISH=1`: `glFinish` after each swap (a hard GPU sync). The default with NVIDIA's
+  driver on Windows (`GL_VENDOR`, read once; `RT_GL_FINISH=0` turns it off): at 60 Hz the swap
+  returned at once and the loop's turns came 8–25 ms apart, so 90 of 2400 frames in between
+  missed their vsync in a race; with it the turns are 16.4–17.0 ms apart and 7–10 miss. Not
+  with AMD's: on an RX 9070 XT at 180 Hz the swap returns at each vsync already (5.1–6.0 ms
+  apart) and 0.5% of the frames are off their vsync with or without it;
 - `RT_PROFILE=seconds`: a virtual-time profiler;
 - `RT_I2C_LOG=1`, `RT_SC_LOG=1`, `RT_BP=…`;
 - `RT_MMIO_FROM=seconds` starts the `RT_MMIO_LOG` log at that emulated time;

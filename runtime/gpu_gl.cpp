@@ -1721,19 +1721,27 @@ void gpu_gl_frame(SDL_Window *win, const uint32_t *overlay, int ow, int oh, uint
 	uint64_t const s0 = SDL_GetPerformanceCounter();
 	SDL_GL_SwapWindow(win);
 	// wait for the GPU after the swap, so that the swap returns at the vsync even where the
-	// driver queues frames (as RetroArch's "hard GPU sync"). On Windows by default: measured on
-	// an NVIDIA driver at 60 Hz, the swap otherwise returns at once and the loop's turns come
+	// driver queues frames (as RetroArch's "hard GPU sync"). By default with NVIDIA's driver on
+	// Windows: measured at 60 Hz, the swap otherwise returns at once and the loop's turns come
 	// 8-25 ms apart, which puts the frames in between on the wrong vsyncs (90 of 2400 missed in a
-	// race, 7 with it, the turns 16.4-16.9 ms apart). RT_GL_FINISH=1 turns it on elsewhere, =0 off.
+	// race, 7 with it, the turns 16.4-16.9 ms apart). Not with AMD's (an RX 9070 XT at 180 Hz:
+	// the swap already returns at each vsync, 0.5% of the frames off their vsync either way),
+	// where it would only take the CPU's overlap with the GPU away. RT_GL_FINISH=1 on, =0 off.
 	static int finish = -1;
 	if (finish < 0)
 	{
 		char const *e = getenv("RT_GL_FINISH");
+		if (e)
+			finish = atoi(e) != 0;
+		else
+		{
 #ifdef _WIN32
-		finish = !e || atoi(e) != 0;
+			char const *vendor = (char const *)G.GetString(GL_VENDOR);
+			finish = vendor && strstr(vendor, "NVIDIA") != nullptr;
 #else
-		finish = e && atoi(e) != 0;
+			finish = 0;
 #endif
+		}
 	}
 	if (finish)
 		G.Finish();
