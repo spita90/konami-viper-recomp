@@ -343,6 +343,25 @@ The environment variables for debugging are described in
   selects a cabinet configuration without them. The enhanced mode declares the JAB cabinet
   instead, so there the handbrake works and the game drives the motor.
 
+**Xtrial Racing JAB** (`xtrial`)
+
+- Boots like the original board; attract mode, truck and course selection and races work.
+- The first-run calibration sets the steering, the motor, the pedals and the handbrake, and
+  NETWORK ID 1 (the dumped cabinet was the second of a linked pair).
+- Enhanced mode: no frames in between (the wheels jerked around the trucks at 60 and 120 FPS),
+  so FRAME RATE is not offered. The H shifter does nothing: the cabinet's lever leans the truck.
+
+**Code One Dispatch Ver 1.21 UAD and Ver 1.16 UAB** (`code1d`, `code1db`)
+
+- Boot like the original board; attract mode and missions work.
+- At every start the cabinet turns its wheel with the motor to check it (DEVICE CHECK). The
+  port passes it in the background, with the screen black for a few seconds: your wheel does
+  not move.
+- The first run sets the sound options (volume, attract sound, sirens and music), and in UAB the
+  book-keeping clock its NVRAM lacks.
+- Each version has its own DS2430 in its folder: from `kviper/` they need only the BIOS.
+- No link play yet, so the main menu has no MULTIPLAYER.
+
 ## Required files and their SHA1
 
 For a build from the sources, the layout of `roms/` is the same as a MAME rompath: you only need
@@ -356,7 +375,12 @@ roms/
 ├── thrild2j/      a41a02.chd, a41jaa_nvram.u39      Thrill Drive 2 (ver JAA)
 ├── thrild2a/      a41a02.chd, a41aaa_nvram.u39      Thrill Drive 2 (ver AAA)
 ├── gticlub2/      941b02.chd, 941jab_nvram.u39      GTI Club: Corso Italiano (ver JAB)
-└── gticlub2ea/    941a02.chd, 941eaa_nvram.u39      Driving Party: Racing in Italy (ver EAA)
+├── gticlub2ea/    941a02.chd, 941eaa_nvram.u39      Driving Party: Racing in Italy (ver EAA)
+├── xtrial/        b4xb02.chd, b4xjab_nvram.u39      Xtrial Racing (ver JAB)
+├── code1d/        922d02.chd, m48t58_uad.u39,       Code One Dispatch (Ver 1.21, ver UAD)
+│                  ds2430_code1d2.u3
+└── code1db/       922b02.chd, m48t58_uab.u39,       Code One Dispatch (Ver 1.16, ver UAB)
+                   ds2430_code1d.u3
 ```
 
 | File                                    | What it is                                                   | SHA1                                       |
@@ -372,6 +396,14 @@ roms/
 | `gticlub2/941jab_nvram.u39`             | GTI Club 2 (JAB) NVRAM                                       | `2753dda42cdd81af22dc6780678f1ddeb3c62013` |
 | `gticlub2ea/941a02.chd`                 | GTI Club 2 (EAA) CF card                                     | `dd180ad92dd344b38f160e31833077e342cee38d` |
 | `gticlub2ea/941eaa_nvram.u39`           | GTI Club 2 (EAA) NVRAM                                       | `92e0ce01049308f459985d466fbfcfac82f34a47` |
+| `xtrial/b4xb02.chd`                     | Xtrial Racing (JAB) CF card                                  | `d8d54f3f16b762bf0187fe29b2f8696015c0a940` |
+| `xtrial/b4xjab_nvram.u39`               | Xtrial Racing (JAB) NVRAM                                    | `715968e3c9c15edf628fa6ac655dc0864e336c6c` |
+| `code1d/922d02.chd`                     | Code One Dispatch (UAD) CF card                              | `01f35e324c9e8567da0f51b3e68fff1562c32116` |
+| `code1d/m48t58_uad.u39`                 | Code One Dispatch (UAD) NVRAM                                | `10b1e68d409edeca5af70aff1146b7373eeb3864` |
+| `code1d/ds2430_code1d2.u3`              | Code One Dispatch (UAD) DS2430A                              | `0c36ddf1e0c4dc6f6b46ec73d3e86eb58247fa42` |
+| `code1db/922b02.chd`                    | Code One Dispatch (UAB) CF card                              | `4d288b5dcfab3678af662783e7083a358eee99ce` |
+| `code1db/m48t58_uab.u39`                | Code One Dispatch (UAB) NVRAM                                | `67f9d9239c3e3ef8c967f26c45fa9201981ad848` |
+| `code1db/ds2430_code1d.u3`              | Code One Dispatch (UAB) DS2430A                              | `49bd4e87d48f0404a091a79354bbc09cde739f5c` |
 
 - **CHD hashes:** for a CHD, the hash is the CHD's internal SHA1, as shown by `chdman info`
   (or `build/tools/chdextract info`, which the build uses).

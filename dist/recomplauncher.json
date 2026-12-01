@@ -1,16 +1,16 @@
 {
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
-  "name": "Konami Viper Recomp: Thrill Drive 2 & GTI Club 2",
+  "name": "Konami Viper Recomp: Thrill Drive 2, GTI Club 2, Xtrial Racing & Code One Dispatch",
   "repo": "spita90/konami-viper-recomp",
   "min": "0.90.0-beta.36",
   "game": {
     "kind": "folder",
-    "label": "Folder with: kviper bios (941b01.u25, ds2430.u3) with thrild2 (a41b02.chd, a41ebb_nvram.u39) and/or gticlub2 (941b02.chd, 941jab_nvram.u39)"
+    "label": "Folder with your MAME sets: kviper (BIOS) plus any of thrild2, gticlub2, xtrial, code1d (CHD folders included)"
   },
   "prepare": {
     "program": ["viper-setup.exe", "viper-setup"],
-    "args": ["--prepare", "--roms", "{game}", "thrild2", "gticlub2"],
+    "args": ["--prepare", "--roms", "{game}", "thrild2", "gticlub2", "xtrial", "code1d"],
     "label": "Building the games from your files, about a minute each",
     "timeout": 1800,
     "version": "dev"
@@ -34,6 +34,18 @@
         "{install}/gticlub2_*nvram.bin",
         "{install}/gticlub2_*settings.ini"
       ]
+    },
+    {
+      "id": "xtrial",
+      "name": "Xtrial Racing",
+      "args": ["xtrial"],
+      "saves": ["{install}/xtrial_*nvram.bin", "{install}/xtrial_*settings.ini"]
+    },
+    {
+      "id": "code1d",
+      "name": "Code One Dispatch",
+      "args": ["code1d"],
+      "saves": ["{install}/code1d_*nvram.bin", "{install}/code1d_*settings.ini"]
     }
   ],
   "settings": [

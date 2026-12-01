@@ -7,6 +7,14 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+### Changed
+
+- README, GUIDE and the repository's description list Xtrial Racing and Code One Dispatch (the
+  Games table, the required files and their SHA1, notes on each). RecompLauncher builds them
+  too, with a tile each (Xtrial Racing JAB, Code One Dispatch Ver 1.21 UAD).
+- The iOS and Android apps of Xtrial Racing and Code One Dispatch have the game's logo as their
+  icon (`docs/images/icon-xtrial.png`, `icon-code1d.png`), as the other two games.
+
 ## [0.23.1] - 2026-12-01
 
 ### Added

@@ -2,8 +2,9 @@
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-Native PC ports of Konami's **Viper** arcade games: **Thrill Drive 2** and **GTI Club 2**
-(_GTI Club: Corso Italiano_ / _Driving Party: Racing in Italy_).
+Native PC ports of Konami's **Viper** arcade games: **Thrill Drive 2**, **GTI Club 2**
+(_GTI Club: Corso Italiano_ / _Driving Party: Racing in Italy_), **Xtrial Racing** and
+**Code One Dispatch**.
 
 The original PowerPC code is **statically recompiled** into C, so the game runs as native code
 on your machine. A small shared runtime reimplements the arcade board: Voodoo3 graphics, sound,
@@ -80,13 +81,16 @@ two modes and the saves are described in the [guide](docs/GUIDE.md).
 
 ## Games
 
-| Game                                      | Version      | MAME set     | Executable     | Status          |
-| ----------------------------------------- | ------------ | ------------ | -------------- | --------------- |
-| **Thrill Drive 2** (2001)                 | EBB (Europe) | `thrild2`    | `./td2`        | Playable        |
-| Thrill Drive 2                            | JAA (Japan)  | `thrild2j`   | `./td2j`       | Boots and races |
-| Thrill Drive 2                            | AAA (Asia)   | `thrild2a`   | `./td2a`       | Boots and races |
-| **GTI Club: Corso Italiano** (2000)       | JAB (Japan)  | `gticlub2`   | `./gticlub2`   | Playable        |
-| **Driving Party: Racing in Italy** (2000) | EAA (Europe) | `gticlub2ea` | `./gticlub2ea` | Boots and races |
+| Game                                      | Version        | MAME set     | Executable     | Status          |
+| ----------------------------------------- | -------------- | ------------ | -------------- | --------------- |
+| **Thrill Drive 2** (2001)                 | EBB (Europe)   | `thrild2`    | `./td2`        | Playable        |
+| Thrill Drive 2                            | JAA (Japan)    | `thrild2j`   | `./td2j`       | Boots and races |
+| Thrill Drive 2                            | AAA (Asia)     | `thrild2a`   | `./td2a`       | Boots and races |
+| **GTI Club: Corso Italiano** (2000)       | JAB (Japan)    | `gticlub2`   | `./gticlub2`   | Playable        |
+| **Driving Party: Racing in Italy** (2000) | EAA (Europe)   | `gticlub2ea` | `./gticlub2ea` | Boots and races |
+| **Xtrial Racing** (2002)                  | JAB (Japan)    | `xtrial`     | `./xtrial`     | Playable        |
+| **Code One Dispatch** (2000)              | 1.21 UAD (USA) | `code1d`     | `./code1d`     | Playable        |
+| Code One Dispatch                         | 1.16 UAB (USA) | `code1db`    | `./code1db`    | Playable        |
 
 "Boots and races" means tested with scripted inputs but not yet played by hand. Notes on each
 version are in the [guide](docs/GUIDE.md#game-notes).
@@ -102,7 +106,14 @@ thrild2j/      a41a02.chd, a41jaa_nvram.u39      Thrill Drive 2 (ver JAA)
 thrild2a/      a41a02.chd, a41aaa_nvram.u39      Thrill Drive 2 (ver AAA)
 gticlub2/      941b02.chd, 941jab_nvram.u39      GTI Club: Corso Italiano (ver JAB)
 gticlub2ea/    941a02.chd, 941eaa_nvram.u39      Driving Party: Racing in Italy (ver EAA)
+xtrial/        b4xb02.chd, b4xjab_nvram.u39      Xtrial Racing (ver JAB)
+code1d/        922d02.chd, m48t58_uad.u39,       Code One Dispatch (Ver 1.21, ver UAD)
+               ds2430_code1d2.u3
+code1db/       922b02.chd, m48t58_uab.u39,       Code One Dispatch (Ver 1.16, ver UAB)
+               ds2430_code1d.u3
 ```
+
+Code One Dispatch has its own DS2430 in its folder: from `kviper/` it needs only `941b01.u25`.
 
 The files are checked by their SHA1 before the build; the list is in the
 [guide](docs/GUIDE.md#required-files-and-their-sha1).

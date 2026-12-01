@@ -148,7 +148,7 @@ What GTI Club 2 turned out to need:
   EXIT. Timing note: the Voodoo produces about 57.5 frames per emulated second, so frame
   numbers from `--frames` are not seconds × 60.
 
-What Xtrial Racing (ver JAB) needs (work in progress: it boots and runs its attract mode, classic):
+What Xtrial Racing (ver JAB) needs (playable in both modes, played by hand; no frames in between):
 - **Everything in the RAM mirror:** the kernel and the modules are linked at `0x01000000` and up
   (16 MB of RAM mirrored there), not at 0. The kernel's header is at `0x1010`, its entry at
   `0x2000`; it starts with the MMU off, maps the RAM with BATs and identity TLB entries
@@ -189,8 +189,9 @@ What Xtrial Racing (ver JAB) needs (work in progress: it boots and runs its attr
 - **Repeatable runs:** the attract mode's choices depend on the RTC (the host's clock); with
   `RT_RTC_TIME=<Unix seconds>` two runs give the same frames.
 
-What Code One Dispatch (Ver 1.21 UAD, `code1d`; Ver 1.16 UAB, `code1db`) needs (work in progress:
-both boot, run their attract mode and start a mission, classic):
+What Code One Dispatch (Ver 1.21 UAD, `code1d`; Ver 1.16 UAB, `code1db`) needs (playable in both
+modes, played by hand: missions, the wheel, the enhanced menus, widescreen in a window, frames in
+between):
 - **Layout:** Thrill Drive 2's (kernel at 0, the same modules and load addresses); ver UAB
   inherits ver UAD's profile and has its own files, among them the game's own DS2430 (MAME:
   BAD_DUMP), so only the BIOS comes from `kviper/`.
@@ -2290,8 +2291,10 @@ Notes:
    `viper-setup` builds the games on the player's computer from their CHD).
    RecompLauncher: `dist/recomplauncher.json` goes at the top of each package (with
    `prepare.version` set to the release version, so an update rebuilds the games). Its setup
-   step runs `viper-setup --prepare --roms <player's folder> thrild2 gticlub2` ("progress"
-   lines, no prompt). Play runs `viper-setup --play` (`start.args`, always passed) followed by the
+   step runs `viper-setup --prepare --roms <player's folder> thrild2 gticlub2 xtrial code1d`
+   ("progress" lines, no prompt): one version of each game, a tile each. The schema has no
+   field for art: the tiles' art and the listing's title are set on recomplauncher.com (its
+   `name` is shown only for a build added from a folder). Play runs `viper-setup --play` (`start.args`, always passed) followed by the
    tile's set name (`games[].args`) and the Mode setting's args, in an order the spec leaves open:
    `--play` takes the first argument that is a set name, wherever it is (none: thrild2, else the
    first set built), passes the others on, and execs the built executable before importing the
