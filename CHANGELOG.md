@@ -7,6 +7,8 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-01
+
 ### Added
 
 - INPUT MAPPING has START (in a race, the view; issue #32), so a wheel other than a G920 or
@@ -886,7 +888,8 @@ their builds set.
   (ver EBB) is playable at 30 fps with sound, and steering and pedals are calibrated
   automatically.
 
-[Unreleased]: https://github.com/spita90/konami-viper-recomp/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/spita90/konami-viper-recomp/compare/v0.23.1...HEAD
+[0.23.1]: https://github.com/spita90/konami-viper-recomp/compare/v0.23.0...v0.23.1
 [0.23.0]: https://github.com/spita90/konami-viper-recomp/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/spita90/konami-viper-recomp/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/spita90/konami-viper-recomp/compare/v0.20.0...v0.21.0
