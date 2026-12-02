@@ -68,7 +68,9 @@
         "0x9da14": null,
         "0x9d798": null,
         "0x9d678": "name_index",
-        "0x9d3fc": "name_confirm"
+        "0x9d3fc": "name_confirm",
+        "0x88988": null,
+        "0x88674": "scene_select"
       }
     },
     "game_options": [

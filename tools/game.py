@@ -219,7 +219,7 @@ def wheel_select_config(ws):
         if hook.startswith('note'):
             continue
         pos = w['positions']
-        assert 2 <= len(pos) <= 8, hook
+        assert 2 <= len(pos) <= 16, hook      # WheelSelect.pos in runtime/enhanced.c
         rows.append(f"{{{c_str(hook)}, {len(pos)}, {{" + ", ".join(f"{float(v)!r}" for v in pos) + "}}")
     return "#define GAME_ENH_WHEEL_SELECTS {" + "".join(r + ", " for r in rows) + "{NULL, 0, {0}}}"
 
@@ -377,6 +377,13 @@ def write_config_header(g, out):
             f"0x{int(c, 16):06x}u, " for c in (enh.get('widescreen') or {}).get('black_fills', [])) + "0}",
         # frames in between: the opcode that calls a model, naming the objects (0: the word after the matrix)
         f"#define GAME_ENH_INTERP_CALL_OP 0x{int((enh.get('interp') or {}).get('call_op', '0'), 16):x}u",
+        # objects that all call one generic list take their name from the last name_op word before
+        # their matrix (Code One Dispatch: 38000002, named by the 26 before it); 0: none
+        f"#define GAME_ENH_INTERP_GENERIC 0x{int((enh.get('interp') or {}).get('generic_call', '0'), 16):x}u",
+        f"#define GAME_ENH_INTERP_NAME_OP 0x{int((enh.get('interp') or {}).get('name_op', '0'), 16):x}u",
+        # how far an object may move between two frames and still be the same (game units)
+        f"#define GAME_ENH_INTERP_PAIR_DIST {float((enh.get('interp') or {}).get('pair_dist', 12))!r}f",
+        f"#define GAME_ENH_INTERP_PAIR_REL {float((enh.get('interp') or {}).get('pair_rel', 0))!r}f",
         # draw distance: the word that points to the course's scenery table (0: not supported)
         f"#define GAME_ENH_DRAW_TABLE 0x{int((enh.get('draw_distance') or {}).get('table', '0'), 16):x}u",
         game_options_config(enh.get('game_options')),

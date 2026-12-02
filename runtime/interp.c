@@ -49,13 +49,16 @@ void voodoo_handover(void);
 #define OP_MATRIX 0x05u                     /* 12 floats: translation, then the 3x3 rotation */
 #define MATRIX_WORDS 13
 #define MAX_FLUSHES 16
-#define PAIR_DIST 12.0f                     /* farther than this between frames: not the same object */
+#define PAIR_DIST GAME_ENH_INTERP_PAIR_DIST  /* farther than this between frames: not the same object
+                                             * (12 units in GTI Club 2 and Thrill Drive 2) */
+static float g_pair_dist = PAIR_DIST;       /* RT_INTERP_PAIR overrides it (tuning) */
+#define PAIR_REL GAME_ENH_INTERP_PAIR_REL   /* and this share of the object's distance (0: none) */
 #define MAX_BETWEEN 16                      /* frames in between of one game frame, at most */
 #define MAX_SLOTS 32                        /* shadow targets: drawn, waiting for their time */
 #define MAX_RATE 1000                       /* RT_INTERP=1: the screen's refresh */
 
 typedef struct { uint32_t s0, n, off; } Flush;          /* list address, words, offset in words[] */
-typedef struct { uint32_t key, pos; float m[12]; int used, pair; } Obj;   /* pos: index in words[] */
+typedef struct { uint32_t key, pos; float m[12]; int used, pair; float near2; } Obj;   /* pos: index in words[]; near2: RT_INTERP_LOG=4 */
 typedef struct {
     Flush fl[MAX_FLUSHES];
     int nfl;
@@ -109,6 +112,7 @@ static int enabled(void) {
         g_force = e ? atoi(e) : -1;         /* 0 off, 1 the screen's refresh, else at most that */
         g_check = getenv("RT_INTERP_CHECK") != NULL;
         g_log = getenv("RT_INTERP_LOG") ? atoi(getenv("RT_INTERP_LOG")) : 0;
+        if (getenv("RT_INTERP_PAIR")) g_pair_dist = (float)atof(getenv("RT_INTERP_PAIR"));
     }
     /* not while booting or applying settings unpaced: nobody sees those frames */
     int on = (g_force >= 0 ? g_force : enh_frame_rate()) != 0 && g_enhanced && voodoo_gpu_active() && !enh_turbo();
@@ -152,8 +156,11 @@ static void find_objects(Frame *f) {
     f->nobj = 0;
     for (int i = 0; i < f->nfl; i++) {
         const uint32_t *w = f->words + f->fl[i].off;
-        uint32_t n = f->fl[i].n;
+        uint32_t n = f->fl[i].n, named = 0;
         for (uint32_t k = 0; k + MATRIX_WORDS < n; k++) {
+#if GAME_ENH_INTERP_NAME_OP
+            if (w[k] >> 24 == GAME_ENH_INTERP_NAME_OP) named = w[k];
+#endif
             if (w[k] != OP_MATRIX << 24 || w[k + MATRIX_WORDS] >> 24 >= 0x50 || !matrix_like(w + k + 1)) continue;
             f->obj = grow(f->obj, &f->capo, f->nobj + 1, sizeof(Obj));
             Obj *o = &f->obj[f->nobj++];
@@ -167,6 +174,11 @@ static void find_objects(Frame *f) {
                     if (w[j] == OP_MATRIX << 24) break;
                     if (w[j] >> 24 == GAME_ENH_INTERP_CALL_OP && (w[j] & 0xffffff) < 0x10000) { o->key = w[j]; break; }
                 }
+#endif
+#if GAME_ENH_INTERP_NAME_OP
+            /* Code One Dispatch: the road pieces (and others) all call one list (38000002); the 26
+             * before their matrix tells them apart (a piece of road each two) */
+            if (o->key == GAME_ENH_INTERP_GENERIC && named) o->key = named;
 #endif
             o->pos = f->fl[i].off + k + 1;
             o->used = 0;
@@ -309,7 +321,7 @@ static void linear(const float *m, float *l) {
 
 static void add_anchor(const Obj *op, const Obj *of, size_t *n) {
     float q2 = of->m[0] * of->m[0] + of->m[1] * of->m[1] + of->m[2] * of->m[2];
-    float lim = PAIR_DIST + 0.3f * sqrtf(q2);      /* a far one moves farther when the camera turns */
+    float lim = g_pair_dist + 0.3f * sqrtf(q2);      /* a far one moves farther when the camera turns */
     if (dist2(op->m, of->m) > lim * lim) return;
     float a[9], b[9], v[9];
     linear(op->m, a);
@@ -431,7 +443,7 @@ static size_t pair_renamed(Frame *p, Frame *f, size_t na) {
 static int pair_objects(Frame *p, Frame *f) {
     g_kp = by_key(p, g_kp, &g_cap_kp);
     g_kf = by_key(f, g_kf, &g_cap_kf);
-    for (size_t i = 0; i < f->nobj; i++) f->obj[i].pair = -1;
+    for (size_t i = 0; i < f->nobj; i++) { f->obj[i].pair = -1; f->obj[i].near2 = 1e30f; }
     for (size_t i = 0; i < p->nobj; i++) p->obj[i].used = 0;
     size_t na = 0, paired = 0;
     for (int pass = 0; pass < 2; pass++)            /* the anchors, then the pairs */
@@ -459,9 +471,13 @@ static int pair_objects(Frame *p, Frame *f) {
                     while (at > 0 && nd[at - 1] > d) { if (at < ANCHORS_NEAR) { nd[at] = nd[at - 1]; near[at] = near[at - 1]; } at--; }
                     if (at < ANCHORS_NEAR) { nd[at] = d; near[at] = (int)k; }
                 }
+                /* the anchors' motion carries a far object less exactly: a share of its distance more */
+                float lim = PAIR_REL ? g_pair_dist + PAIR_REL * sqrtf(o->m[0] * o->m[0] + o->m[1] * o->m[1] + o->m[2] * o->m[2])
+                                     : g_pair_dist;
                 for (size_t j = a; j < ea; j++) {
                     float pos, d = carried(o, &p->obj[g_kp[j].idx], near, nn, &pos);
-                    if (pos < PAIR_DIST * PAIR_DIST) g_cand[nc++] = (Cand){ d, g_kf[i].idx, g_kp[j].idx };
+                    if (g_log > 3 && pos < f->obj[g_kf[i].idx].near2) f->obj[g_kf[i].idx].near2 = pos;
+                    if (pos < lim * lim) g_cand[nc++] = (Cand){ d, g_kf[i].idx, g_kp[j].idx };
                 }
             }
             if (nc > 1) qsort(g_cand, nc, sizeof *g_cand, cmp_cand);
@@ -476,6 +492,17 @@ static int pair_objects(Frame *p, Frame *f) {
         }
     if (paired * 2 >= f->nobj) paired += pair_renamed(p, f, na);    /* not across a cut */
     if (g_log > 2) rt_log("interp: frame %u: %zu objects, %zu paired, %zu anchors\n", g_frames, f->nobj, paired, na);
+    if (g_log > 3 && g_frames % 10 == 0)            /* RT_INTERP_LOG=4: the leftovers, with the nearest of their name */
+        for (size_t i = 0; i < f->nobj; i++) {
+            const Obj *o = &f->obj[i];
+            if (o->pair >= 0) continue;
+            float best = 1e30f;
+            for (size_t j = 0; j < p->nobj; j++)
+                if (p->obj[j].key == o->key && dist2(o->m, p->obj[j].m) < best) best = dist2(o->m, p->obj[j].m);
+            rt_log("interp:   unpaired %08x at %.1f, nearest of its name %.2f away, %.2f carried\n", o->key,
+                   sqrtf(o->m[0] * o->m[0] + o->m[1] * o->m[1] + o->m[2] * o->m[2]), best < 1e30f ? sqrtf(best) : -1.0f,
+                   o->near2 < 1e30f ? sqrtf(o->near2) : -1.0f);
+        }
     return f->nobj > 0 && paired * 2 >= f->nobj;
 }
 

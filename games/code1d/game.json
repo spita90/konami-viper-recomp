@@ -146,7 +146,8 @@
         "0x5e2b4": "attract",
         "0x5e468": "attract",
         "0x9da14": "name_index",
-        "0x9d798": "name_confirm"
+        "0x9d798": "name_confirm",
+        "0x88988": "scene_select"
       },
       "gl": {
         "0x214b0": "projection",
@@ -162,7 +163,11 @@
     "hooks_note": "game: attract = the return of the credit display's message (0x5e180, the string block at TOC+0x30c = 0xaebf8, FREE PLAY first) with PRESS START BUTTON, taken in free play (credits -1); and the corner credit display's join (0x5e468, after its free-play branch), which also runs on the rankings, where the message is not shown (the menu went away there). gl: Thrill Drive 2's library at other addresses (matched by the code around each of its hooks); the viewport at 0x2940, the projection slot at 0x3452",
     "interp": {
       "call_op": "0x3b",
-      "note": "as Thrill Drive 2"
+      "generic_call": "0x38000002",
+      "name_op": "0x26",
+      "pair_dist": 100,
+      "pair_rel": 0.1,
+      "note": "as Thrill Drive 2, and: the road pieces (and other objects) all call list 2 (38000002) after their matrix; the 26 command before the matrix tells them apart (2600005f, 26000060, ...: a piece each two matrices, 99 units apart), so they are named by it (13 names for 42 objects in a race frame, 2 to 6 each), not one name for all, which paired neighbouring pieces with each other (gaps across the road showing the clear colour). The units are about a tenth of Thrill Drive 2's (the road pieces 99 apart), so an object may move up to 100 between two frames (12 elsewhere): with 12 the traffic and the street lamps were left unpaired in fast turns and jerked (81% paired; 93% with 100, measured on a Mac at 60 FPS). The traffic left unpaired then was far (2600 to 17000 units), where the anchors carry it 100 to 170 off: pair_rel 0.1 adds a tenth of its distance"
     },
     "widescreen": {
       "proj_matrix": "0x26dc",
@@ -430,6 +435,12 @@
     "game_options_note": "TEST MODE GAME OPTIONS and SOUND OPTIONS, each found by changing it in TEST MODE and saving: 0x114-0x115 as a big-endian word, NORMAL MODE DIFFICULTY bits 13-15, CODE ONE MODE DIFFICULTY bits 6-8 (0-7 shown 1-8), SINGLE MODE BONUS CREDIT 0x114 bits 2-4, LINK MODE BONUS CREDIT 0x114 bit 1, VIOLENT MODE 0x115 bit 5 (1 NORMAL, 0 MILD), SPEED METER DISPLAY 0x115 bit 4 (1 MPH, 0 KM/H), SIREN FLASH 0x115 bits 2-3, MOTOR POWER LEVEL 0x115 bits 0-1, GAME CONTINUE PERIOD 0x116; SOUND: 0x110 volume bits 3-7, attract sound bits 1-2 (0 all the time), siren in attract bit 0, 0x111 BGM in game bit 7, siren in game bit 6",
     "test_menu_game_mode": 11,
     "menu_grace_frames": 540,
+    "wheel_select": {
+      "scene_select": {
+        "note": "SCENE SELECT (0x88958, every frame; the wheel read returns to 0x88988): with the analog controls (0x559a0 returns 0) the scene is trunc(steering * 0.99 * 9), the steering 0 (full left) .. 1 (full right) from 0x4531c(0), 0.5 + ADC / 320 (full at +-160 of the port's +-200, measured), so nine zones from left to right, the fifth at the centre; with the digital ones the game steps through them itself",
+        "positions": [-0.7102, -0.5306, -0.3511, -0.1715, 0.0081, 0.1877, 0.3672, 0.5468, 0.7183]
+      }
+    },
     "menu_grace_note": "the warning and KONAMI screens of the attract loop: about 7.2 s without the attract hook",
     "name_entry": {
       "note": "ranking name entry (the state at *(TOC+0x24c)): 0x9d940 takes the character from the steering (or steps it with the buttons) into r30, written to +0x25 right after 0x9da14; at 0x9d798 r31 is the confirmation (a button of the mask 0x418, or the accelerator pressed after a release, the flag +0x24). The wheel (TOC+0x250 + 0x24c) is these characters, then < (DEL) and > (END)",

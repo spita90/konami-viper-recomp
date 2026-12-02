@@ -253,7 +253,7 @@ static void name_confirm_hook(PPCContext *c) {
  * through the profile's wheel positions (one inside each choice's zone, from left to right) and
  * the frontend holds the wheel there: the game itself still makes the choice, with its sounds
  * and animations. Each screen starts at the position nearest the centre, as the wheel at rest. */
-typedef struct { const char *hook; int count; double pos[8]; } WheelSelect;
+typedef struct { const char *hook; int count; double pos[16]; } WheelSelect;   /* tools/game.py: up to 16 */
 static const WheelSelect k_wsel[] = GAME_ENH_WHEEL_SELECTS;
 static volatile uint64_t g_wsel_frame;      /* the frame at which a wheel select's hook last ran */
 static volatile int g_wsel, g_wsel_idx;     /* which one (k_wsel), the chosen position */

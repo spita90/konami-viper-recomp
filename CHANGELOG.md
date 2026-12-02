@@ -7,6 +7,18 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+### Fixed
+
+- Code One Dispatch, frames in between (60/120 FPS): thick lines across the road (gaps between
+  the pieces of road, which shared one name and were paired with their neighbours), and street
+  lamps and traffic jerking in fast turns (its units are about a tenth of the other games', so
+  they moved farther than the pairing allowed). The pieces are now told apart by the command
+  before them, and the pairing distance is the profile's.
+- Code One Dispatch, enhanced mode: SCENE SELECT steps one scene at a time with ← → (and the
+  pads), as the course selects of the other games; with a key the choice sprang to the first or
+  the last scene; an arrow pressed as the screen came in swept the choice to the end and back.
+  A steering wheel still picks by its position.
+
 ## [0.23.2] - 2026-12-01
 
 ### Changed

@@ -238,7 +238,12 @@ between):
   at `0x3452`; interp's list and FIFO words are at Thrill Drive 2's addresses. MAIN MENU from the
   pause goes through TEST MODE (GAME MODE is item 11; ACTION is IN4 bit 0, as SHIFT UP there):
   leaving TEST MODE the game does not run the DEVICE CHECK again. The warning and KONAMI screens
-  of the attract loop run about 7.2 s without the attract hook: `menu_grace_frames` 540. OPTIONS: CODE ONE and NORMAL
+  of the attract loop run about 7.2 s without the attract hook: `menu_grace_frames` 540. SCENE
+  SELECT (`0x88958`, UAB `0x88644`) is a wheel select: the scene is trunc(steering × 0.99 × 9),
+  the steering 0..1 from `0x4531c(0)`: 0.5 + ADC / 320, full at ±160 of the port's ±200
+  (measured), so the positions are the zones' centres on that scale (on ±200 the outer ones fell
+  on the next zone's edge, and a key stepped two scenes); up to 16 positions per screen now, 8
+  before; hook `scene_select` at the wheel read's return (`0x88988`, UAB `0x88674`). OPTIONS: CODE ONE and NORMAL
   MODE difficulty, VIOLENCE (UAD), SPEEDOMETER, and the sound options, each found by changing it
   in TEST MODE and saving (the map is in the profile's `game_options_note`; UAB has no VIOLENT
   MODE and its SPEED METER is bit 5). Name entry on the keyboard: `0x9D940` takes the
@@ -588,9 +593,9 @@ The modules use the PowerOpen/AIX ABI: function pointers are descriptors `{code,
     `axis_value` maps rest..full to 0..1 in place of the whole axis (the same small dead zone
     at rest, then `BRAKE_GAIN`); one not pressed keeps what it had. For a pedal that does not
     reach the end of its axis. A binding made again starts uncalibrated.
-  - The wheel selects (course, transmission, Xtrial's colour): a bound steering wheel picks by its
-    position, as on the cabinet (GTI Club 2's MOUNTAIN is full lock left: about 120 degrees at
-    30%); the keys and the pads step through the choices. Stepping with the wheel (a step each
+  - The wheel selects (course, transmission, Xtrial's colour, Code One Dispatch's scene): a bound
+    steering wheel picks by its position, as on the cabinet (GTI Club 2's MOUNTAIN is full lock
+    left: about 120 degrees at 30%); the keys and the pads step through the choices. Stepping with the wheel (a step each
     time it passed a share of its lock) needed turning, coming back and turning again.
   - **H shifter** (GEAR 1-6, `gear_shifter` in `frontend_sdl.c`): the cabinets have a sequential
     lever, so SHIFT UP or SHIFT DOWN is pressed (80 ms, then 80 ms released, one press at a
@@ -934,12 +939,14 @@ classic mode is unchanged. Headless runs follow the same default: tests of the c
     rebuilt (with the renderer idle). The game's pixels never leave the game: the profile holds
     only coordinates and CRCs. The other Italian texts read correctly; the accents are
     apostrophes ("velocita'"), as the font has none. The classic mode keeps the originals.
-- **Wheel selects (course, transmission):** these screens take the choice from the position of
-  the wheel, in zones of the steering range, so with a key the choice springs back to the
-  centre one as soon as the key is released. In the enhanced mode the selection steps instead:
+- **Wheel selects (course, transmission, colour, scene):** these screens take the choice from the
+  position of the wheel, in zones of the steering range, so with a key the choice springs back to
+  the centre one as soon as the key is released. In the enhanced mode the selection steps instead:
   ← → (A D, the D-pad, or the stick pushed to one side) move one choice left or right, and the
   frontend holds the wheel at that choice's position from the profile (`wheel_select`), ramping
-  there as the keyboard steering does. The game still does the choosing, with its own sounds
+  there as the keyboard steering does (when the screen starts, at once: a key held before the
+  game reads the wheel, as Code One Dispatch's SCENE SELECT comes in, had steered to full lock,
+  and the ramp back swept the choice to the end and back). The game still does the choosing, with its own sounds
   and animations; no game state is written.
   - Each screen has a hook that runs every frame of it; the screen counts as active while its
     hook ran in the last 10 frames, and each new one starts at the position nearest the centre
@@ -1055,6 +1062,20 @@ the game's scene with every object moved to where it is at that moment, between 
     spinning). An object is now named by the first `3b` call with a small list number before the
     next matrix (`enhanced.interp.call_op` in the profile, `GAME_ENH_INTERP_CALL_OP`; GTI Club
     2 has none: the word after the matrix). 98.8% paired in a race.
+  - **Code One Dispatch** (the profile's `interp`): its road pieces and other objects all call
+    one list, `38000002`, after their matrix; the `26` command before the matrix tells them
+    apart (`2600005f`, `26000060`…: a piece of road each two matrices), so such an object is
+    named by the last `26` before it (`generic_call`, `name_op`; `GAME_ENH_INTERP_GENERIC`,
+    `GAME_ENH_INTERP_NAME_OP`). With one name for all, neighbouring pieces were paired with
+    each other, and gaps opened across the road showing the clear colour. Its units are about
+    a tenth of Thrill Drive 2's (the pieces 99 apart), so `pair_dist` is 100
+    (`GAME_ENH_INTERP_PAIR_DIST`, 12 by default): with 12 the traffic and the street lamps were
+    left unpaired in fast turns and jerked. The traffic still left was far (2600 to 17000
+    units), where the anchors carry an object 100 to 170 off: `pair_rel` 0.1 adds a tenth of
+    the object's distance to the limit (`GAME_ENH_INTERP_PAIR_REL`, 0 by default, as the
+    anchors' own 0.3). 81% paired with 12, 91% with the names and 100 (a Mac at 120 FPS,
+    `RT_INTERP_LOG=4`, which lists each frame's leftovers with the nearest of their name, raw
+    and carried by the anchors; `RT_INTERP_PAIR` overrides the distance, for tuning).
   - **Same name, same place.** Two of a name at one place (both faces of a sign) differ only
     by how they turn: the pairing cost adds how much the 3×3 turned (after the anchor's motion,
     over the model's scale, up to 8 for a half turn, weight 1 unit²), which breaks those ties

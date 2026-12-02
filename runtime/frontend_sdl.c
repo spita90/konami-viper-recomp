@@ -424,9 +424,16 @@ static void apply_inputs(double dt) {
     }
 #endif
     double speed = g_steer_speed * SDL_min(dt, 0.05);
+    /* a wheel select that starts: at its choice at once. A key held before the game reads the
+     * wheel (Code One Dispatch's SCENE SELECT, as its icons come in) had steered to full lock,
+     * and the ramp back swept the choice to the end and back through all of them */
+    static int wsel_was;
+    int wsel_start = wsel && !wsel_was;
+    wsel_was = wsel;
     /* a steering wheel is the position itself: no ramp (a hand cannot flick it as a stick). The
      * keys, the pad and the touch controls still steer when they are used */
-    if (wheel_on && !wsel && target == 0) ctl.steer = wheel_pos;
+    if (wsel_start) ctl.steer = target;
+    else if (wheel_on && !wsel && target == 0) ctl.steer = wheel_pos;
     else if (ctl.steer < target) ctl.steer = SDL_min(target, ctl.steer + speed);
     else if (ctl.steer > target) ctl.steer = SDL_max(target, ctl.steer - speed);
     double steer = ctl.steer;
