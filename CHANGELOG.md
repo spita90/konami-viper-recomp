@@ -7,6 +7,12 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+### Fixed
+
+- Code One Dispatch (both versions): the secret mission (the space shuttle after the eight
+  missions) crashed as it started (issue #34). Its stage takes the ninth block of a computed
+  jump, and the profile's hint stopped at the eighth (the `slots` end is exclusive).
+
 ## [0.24.0] - 2026-12-02
 
 ### Added

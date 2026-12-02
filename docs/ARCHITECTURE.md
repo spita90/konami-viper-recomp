@@ -204,7 +204,10 @@ between):
   missed (`0x20EE0`).
 - **Game:** a computed jump (`0x77BA0` in UAD, `0x77864` in UAB) into nine 32-byte blocks the
   jump-table slicer does not resolve (the table's base and the index come from two objects);
-  the attract's first demo stopped there.
+  the attract's first demo stopped there. The index is the current stage (byte `+0x58` of the
+  object at `0x284(r2)`), and the ninth block (`0x77D38`, UAB `0x779FC`) serves only stage 8,
+  the SPECIAL (the secret shuttle mission, the ninth stage of every route of
+  `0x13F738`): the hint's `slots` end is exclusive, so it is `lo + 9 * 32`.
 - **DEVICE CHECK at every boot** (profile `inputs.motor_check`, hw.c): the game ramps the K-type
   motor's torque every 0.5 s left to the end stop, right to the end stop, back towards the
   centre, and switches it off (about 4.5-24.5 s); a wheel that does not move ends in DEVICE
@@ -429,7 +432,9 @@ The modules use the PowerOpen/AIX ABI: function pointers are descriptors `{code,
     table of 32-byte slots at `0x20760`, and uses LR as a "continue" back into the loop at
     `0x211A0`.
   - The `local_indirect` hint turns the slots into local labels. Every `bctr`/`blr` and every
-    return from a tail call then continues with a `switch` on CTR/LR.
+    return from a tail call then continues with a `switch` on CTR/LR. `slots` is
+    `[lo, hi, step]` with `hi` excluded (Python's `range`), so `hi` is the address after the last
+    slot.
 - **CPU state**: everything lives in `PPCContext`.
   - RAM is big-endian, and the accessors byteswap.
   - CR has 8 fields, and XER is kept as separate fields.

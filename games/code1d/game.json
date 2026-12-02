@@ -85,7 +85,7 @@
           "note": "bctr into one of 9 blocks of 32 bytes (index 0-8, a byte of the object at 0x284(r2)); each reads a byte from its own table",
           "slots": [
             "0x77c38",
-            "0x77d38",
+            "0x77d58",
             32
           ]
         }
