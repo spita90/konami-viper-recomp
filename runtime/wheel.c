@@ -57,6 +57,9 @@ typedef struct {
     int ff_slot;                    /* the axis the motor acts on, -1 = not said */
     int siblings;
     double axis[NAX];               /* -1..1 */
+    uint8_t idle[NAX];              /* not reported since opened: SDL and DirectInput give 0 (the middle)
+                                     * until a pedal is pressed, half pressed for a pedal (Xtrial's
+                                     * accelerator held at the start: the covered cars), so it reads at rest */
     uint8_t btn[NBTN];
     int pov[NPOV];                  /* hundredths of a degree, -1 = centred */
     void *h;                        /* the backend's device */
@@ -334,7 +337,7 @@ static BOOL CALLBACK enum_device(const DIDEVICEINSTANCEA *inst, void *ctx) {
         r.diph.dwHow = DIPH_BYOFFSET;
         r.diph.dwObj = AXIS_OFS(s);
         if (FAILED(IDirectInputDevice8_GetProperty(dev, DIPROP_RANGE, &r.diph))) continue;
-        d->present[s] = 1;
+        d->present[s] = d->idle[s] = 1;
         d->naxes++;
         r.lMin = -DI_RANGE;
         r.lMax = DI_RANGE;
@@ -418,7 +421,7 @@ static void backend_poll(Dev *d) {
     if (FAILED(IDirectInputDevice8_Poll(dev))) { IDirectInputDevice8_Acquire(dev); IDirectInputDevice8_Poll(dev); }
     if (FAILED(IDirectInputDevice8_GetDeviceState(dev, sizeof st, &st))) { IDirectInputDevice8_Acquire(dev); return; }
     for (int s = 0; s < NAX; s++)
-        if (d->present[s]) d->axis[s] = SDL_clamp((double)st.axis[s] / DI_RANGE, -1.0, 1.0);
+        if (d->present[s] && (d->axis[s] = SDL_clamp((double)st.axis[s] / DI_RANGE, -1.0, 1.0)) != 0) d->idle[s] = 0;
     for (int b = 0; b < d->nbuttons; b++) d->btn[b] = (st.btn[b] & 0x80) != 0;
     for (int p = 0; p < d->npovs; p++) d->pov[p] = (st.pov[p] & 0xffff) == 0xffff ? -1 : (int)st.pov[p];
 }
@@ -691,7 +694,7 @@ static void backend_scan(void) {
         d->vid = SDL_JoystickGetVendor(j);
         d->pid = SDL_JoystickGetProduct(j);
         int na = SDL_JoystickNumAxes(j), nb = SDL_JoystickNumButtons(j), nh = SDL_JoystickNumHats(j);
-        for (int s = 0; s < NAX && s < na; s++) d->present[s] = 1;
+        for (int s = 0; s < NAX && s < na; s++) d->present[s] = d->idle[s] = 1;
         d->naxes = na < NAX ? na : NAX;
         d->nbuttons = nb < NBTN ? nb : NBTN;
         d->npovs = nh < NPOV ? nh : NPOV;
@@ -708,7 +711,8 @@ static void backend_poll(Dev *d) {
     SDL_Joystick *j = d->h;
     if (!j) return;                         /* (a device made up by tests/test_wheel.c) */
     if (d == &g_dev[0]) SDL_JoystickUpdate();   /* once per poll: the direction detection polls outside the event loop */
-    for (int s = 0; s < d->naxes; s++) d->axis[s] = SDL_clamp(SDL_JoystickGetAxis(j, s) / 32767.0, -1.0, 1.0);
+    for (int s = 0; s < d->naxes; s++)
+        if ((d->axis[s] = SDL_clamp(SDL_JoystickGetAxis(j, s) / 32767.0, -1.0, 1.0)) != 0) d->idle[s] = 0;
     for (int b = 0; b < d->nbuttons; b++) d->btn[b] = SDL_JoystickGetButton(j, b) != 0;
     for (int p = 0; p < d->npovs; p++) {
         static const int k_pov[16] = { -1, 0, 9000, 4500, 18000, -1, 13500, -1, 27000, 31500, -1, -1, 22500, -1, -1, -1 };
@@ -1337,7 +1341,8 @@ static double bind_value(const Bind *b, int game, const Uint8 *keys, int focus, 
     if (b->type == B_KEY) return keys && keys[b->code] && !(game && g_key_block[b->code]) ? 1 : 0;
     if (b->di < 0 || !focus) return 0;
     if (b->type != B_AXIS) return dev_down(b) && !(game && blocked) ? 1 : 0;
-    return axis_value(b, g_dev[b->di].axis[b->code]);
+    const Dev *d = &g_dev[b->di];
+    return d->idle[b->code] ? 0 : axis_value(b, d->axis[b->code]);
 }
 
 /* a wheel's pedals: the first three axes after the steering that rest at one end are the

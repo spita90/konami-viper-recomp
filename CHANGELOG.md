@@ -7,6 +7,12 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+### Fixed
+
+- Pedals that report nothing until pressed (SDL and DirectInput read them in the middle until
+  then) were half pressed at the start: in Xtrial Racing the cars came covered with a sheet until
+  the accelerator was tapped. An axis that has not reported yet now reads at rest.
+
 ## [0.23.3] - 2026-12-02
 
 ### Fixed

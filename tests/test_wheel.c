@@ -92,6 +92,9 @@ int main(int argc, char **argv) {
     g_dev[2].axis[1] = -1; poll(0); assert(wheel_value(ACT_GAS) == 1 && wheel_pressed(ACT_GAS));
     poll(0); assert(wheel_down(ACT_GAS) && !wheel_pressed(ACT_GAS));
     g_dev[2].axis[1] = 0;  poll(0); assert(fabs(wheel_value(ACT_GAS) - (0.5 - 0.02) / 0.98) < 1e-9);
+    /* not reported yet since opened (the 0 SDL gives until then): at rest, not half pressed */
+    g_dev[2].idle[1] = 1;  poll(0); assert(wheel_value(ACT_GAS) == 0 && !wheel_down(ACT_GAS));
+    g_dev[2].idle[1] = 0;
     g_dev[2].axis[1] = 1;
 
     /* PEDAL CALIBRATION: that pedal reaches only -0.2; all the way is then 1. One not pressed
