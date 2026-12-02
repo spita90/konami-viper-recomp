@@ -516,6 +516,9 @@ public:
 	struct gpu_state;
 	static bool gpu_wanted();                                   // voodoo_set_gpu
 	static bool gpu_shadow();                                   // capturing: the rasterizer draws too
+	// capturing, outside a frame in between: the rasterizer draws too (in the sandbox it does not, as
+	// without the capture, so RT_INTERP_CHECK compares what a window would run)
+	bool gpu_soft_too() const { return gpu_shadow() && !m_sandbox_eager; }
 	void gpu_enable(bool on);
 	bool gpu_active() const { return m_gpu != nullptr; }
 	void gpu_mark(u32 addr, u32 bytes) { if (m_gpu != nullptr) gpu_mark_pages(addr, bytes); }   // the CPU wrote VRAM

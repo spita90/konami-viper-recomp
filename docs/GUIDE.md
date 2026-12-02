@@ -362,6 +362,22 @@ The environment variables for debugging are described in
 - Each version has its own DS2430 in its folder: from `kviper/` they need only the BIOS.
 - No link play yet, so the main menu has no MULTIPLAYER.
 
+**Jurassic Park III EBC and UBC** (`jpark3`, `jpark3u`)
+
+- Boot like the original board; attract mode, stages, TEST MODE and GUN CHECK work. The two
+  versions share the CF card; the region comes from the NVRAM.
+- The guns are aimed with the mouse (a crosshair pointer) or a gamepad's left stick, and fire
+  with the left button, R2 or the accelerator's bindings; the right button, L2 or the brake's
+  bindings reload (a shot off the picture). The ESCAPE buttons are on the steering's bindings.
+  One player for now.
+- The first run calibrates the guns (SCREEN CALIBRATE at the centre of the picture) and sets the
+  sound options: the dumps have the attract mode silent and the volume at 4.
+- Enhanced mode: LANGUAGE (English or Japanese: HOW TO PLAY, the subtitles and the HUD),
+  widescreen (the guns cover the whole wider picture), frames in between (60 and 120 FPS). The
+  attract mode's menu is at the upper left.
+- No link play (the cabinets were not linked), so the main menu has no MULTIPLAYER.
+- The other versions are not supported yet.
+
 ## Required files and their SHA1
 
 For a build from the sources, the layout of `roms/` is the same as a MAME rompath: you only need
@@ -379,8 +395,10 @@ roms/
 ├── xtrial/        b4xb02.chd, b4xjab_nvram.u39      Xtrial Racing (ver JAB)
 ├── code1d/        922d02.chd, m48t58_uad.u39,       Code One Dispatch (Ver 1.21, ver UAD)
 │                  ds2430_code1d2.u3
-└── code1db/       922b02.chd, m48t58_uab.u39,       Code One Dispatch (Ver 1.16, ver UAB)
-                   ds2430_code1d.u3
+├── code1db/       922b02.chd, m48t58_uab.u39,       Code One Dispatch (Ver 1.16, ver UAB)
+│                  ds2430_code1d.u3
+├── jpark3/        b41c02.chd, b41ebc_nvram.u39      Jurassic Park III (ver EBC)
+└── jpark3u/       b41c02.chd, "b41 ua rtc.u39"      Jurassic Park III (ver UBC)
 ```
 
 | File                                    | What it is                                                   | SHA1                                       |
@@ -404,6 +422,9 @@ roms/
 | `code1db/922b02.chd`                    | Code One Dispatch (UAB) CF card                              | `4d288b5dcfab3678af662783e7083a358eee99ce` |
 | `code1db/m48t58_uab.u39`                | Code One Dispatch (UAB) NVRAM                                | `67f9d9239c3e3ef8c967f26c45fa9201981ad848` |
 | `code1db/ds2430_code1d.u3`              | Code One Dispatch (UAB) DS2430A                              | `49bd4e87d48f0404a091a79354bbc09cde739f5c` |
+| `jpark3/` or `jpark3u/` `b41c02.chd`    | Jurassic Park III (EBC/UBC) CF card, shared: one copy is enough | `fb6b0b43a6f818041d644bcd711f6a727348d3aa` |
+| `jpark3/b41ebc_nvram.u39`               | Jurassic Park III (EBC) NVRAM                                | `26868cf0d14f23f06b81f2df0b4186924439bb43` |
+| `jpark3u/b41 ua rtc.u39`                | Jurassic Park III (UBC) NVRAM (0x1FF8 bytes, as in MAME)     | `6292ce0d32afdf6bde33ac7f1f07655fa17282f6` |
 
 - **CHD hashes:** for a CHD, the hash is the CHD's internal SHA1, as shown by `chdman info`
   (or `build/tools/chdextract info`, which the build uses).

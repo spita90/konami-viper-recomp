@@ -375,6 +375,69 @@ static void gear_shifter(Uint32 now) {
     hold(&ctl.shift_down, SRC_GEAR, phase == 1 && dir < 0);
 }
 
+/* light gun games (profile inputs.lightgun): the mouse is P1's gun. Its position in the picture
+ * (letterboxed in the window) gives the gun's position in MAME's ranges, X 0x0e0-0x510 and Y
+ * 0x020-0x1af (hw.c); anywhere else is off the screen, where a shot reloads. In widescreen the
+ * whole wider picture is that range: the enhanced mode scales the game's conversion to match
+ * (profile widescreen.scale_x). The left button,
+ * or the accelerator's bindings, pull the trigger; the right button, or the brake's, shoot off the
+ * screen (a reload wherever the sight is); the steering's are the ESCAPE buttons. A gamepad's left
+ * stick moves the mouse pointer itself: one sight for both. */
+static SDL_Window *g_win;
+static double g_pic_aspect = 4.0 / 3.0;   /* the picture's width / height (wider in widescreen) */
+extern uint16_t g_gun[4];
+static void gun_inputs(double dt, int pad_active) {
+    int ww, wh, mx, my;
+    SDL_GetWindowSize(g_win, &ww, &wh);
+    Uint32 buttons = g_input_focus ? SDL_GetMouseState(&mx, &my) : (SDL_GetMouseState(&mx, &my), 0);
+#ifdef VIPER_MOBILE
+    buttons = 0;                        /* SDL's mouse made from the touches: the touch controls say it */
+#endif
+    double pw = ww, ph = pw / g_pic_aspect;
+    if (ph > wh) { ph = wh; pw = ph * g_pic_aspect; }
+    double gw = pw, gx0 = (ww - gw) / 2, gy0 = (wh - ph) / 2;
+    double trig = 0, reload = 0;
+    if (pad_active) {
+        double sx = controller_axis(SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_LEFTX), g_stick_deadzone, g_stick_curve);
+        double sy = controller_axis(SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_LEFTY), g_stick_deadzone, g_stick_curve);
+        if (sx != 0 || sy != 0) {       /* full tilt crosses the game's width in 0.6 s */
+            static double fx, fy;       /* the fractions of a point carried to the next frame */
+            fx += sx * gw / 0.6 * SDL_min(dt, 0.05);
+            fy += sy * gw / 0.6 * SDL_min(dt, 0.05);
+            int nx = SDL_clamp(mx + (int)fx, 0, ww - 1), ny = SDL_clamp(my + (int)fy, 0, wh - 1);
+            fx -= (int)fx; fy -= (int)fy;
+            if (nx != mx || ny != my) { SDL_WarpMouseInWindow(g_win, nx, ny); mx = nx; my = ny; }
+        }
+        trig = controller_trigger(SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT), g_trigger_deadzone);
+        reload = controller_trigger(SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT), g_trigger_deadzone);
+    }
+    int off = (buttons & SDL_BUTTON_RMASK) || ctl.brake || wheel_value(ACT_BRAKE) > 0.5 || reload > 0.5;
+    int fire = off || (buttons & SDL_BUTTON_LMASK) || ctl.gas || wheel_value(ACT_GAS) > 0.5 || trig > 0.5;
+#ifdef VIPER_MOBILE                     /* a finger on the game aims there and fires; off it, a reload */
+    if (g_touch_out.gun_on) { mx = (int)g_touch_out.gun_x; my = (int)g_touch_out.gun_y; fire = 1; }
+    if (g_touch_out.reload) off = fire = 1;
+#endif
+    double u = (mx - gx0) / gw, v = (my - gy0) / ph;
+    if (off || u < 0 || u >= 1 || v < 0 || v >= 1) g_gun[0] = g_gun[1] = 0;
+    else { g_gun[0] = (uint16_t)(0x0e0 + u * 0x430); g_gun[1] = (uint16_t)(0x020 + v * 0x18f); }
+    uint8_t in3 = 0xff, in4 = 0xff, in5 = 0xff;
+    if (ctl.service && !g_enhanced) in3 &= ~0x01;
+    if (ctl.test && !g_enhanced) in3 &= ~0x02;
+    if (ctl.coin && !g_enhanced) in3 &= ~0x04;
+    if (ctl.start || enh_start_held()) in3 &= ~0x10;
+    if (fire) in4 &= ~0x40;
+    if (ctl.steer_right) in5 &= ~0x40;  /* ESCAPE right */
+    if (ctl.steer_left) in5 &= ~0x80;   /* ESCAPE left */
+    if (enh_inputs_owned()) return;     /* the enhanced layer is driving TEST MODE */
+    if (enh_menu_active()) {            /* the menu owns the controls: the attract gets nothing */
+        in3 = enh_start_held() ? 0xef : 0xff;
+        in4 = in5 = 0xff;
+    }
+    g_in[3] = in3;
+    g_in[4] = in4;
+    g_in[5] = in5;
+}
+
 static void apply_inputs(double dt) {
     /* Menu confirmation can consume a pedal button's down event. These controls
      * represent held state, so reconcile them with the device every frame. */
@@ -401,7 +464,10 @@ static void apply_inputs(double dt) {
     hold(&ctl.shift_down, SRC_TOUCH, g_touch_out.shift_down);
     hold(&ctl.start, SRC_TOUCH, g_touch_out.start);
     hold(&ctl.coin, SRC_TOUCH, g_touch_out.coin);
+    hold(&ctl.steer_left, SRC_TOUCH, g_touch_out.escape_left);     /* a gun game's ESCAPE buttons */
+    hold(&ctl.steer_right, SRC_TOUCH, g_touch_out.escape_right);
 #endif
+    if (GAME_LIGHTGUN) { gun_inputs(dt, pad_active); return; }
 
     /* every steering source ramps towards its target, as a wheel turns: a stick flicked to full
      * lock in one frame flips GTI Club 2's car over */
@@ -788,7 +854,9 @@ int frontend_run(int scale, int scale_explicit) {
         window_flags | (gpu ? SDL_WINDOW_OPENGL : 0));
     if (!win) { rt_log("SDL_CreateWindow failed: %s\n", SDL_GetError()); SDL_Quit(); return -1; }
     SDL_SetWindowMinimumSize(win, 320, 240);
-    int window_dirty = 0;               /* moved or resized: saved 0.5 s after the last change */
+    g_win = win;
+    if (GAME_LIGHTGUN) SDL_SetCursor(SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_CROSSHAIR));   /* the gun's sight */
+    int window_dirty = 0;              /* moved or resized: saved 0.5 s after the last change */
     Uint32 window_changed = 0;
     if (getenv("RT_RESTARTED")) {       /* enhanced mode, after a restart: macOS does not reactivate */
         unsetenv("RT_RESTARTED");       /* the re-executed program, so take the focus back */
@@ -1124,6 +1192,7 @@ int frontend_run(int scale, int scale_explicit) {
                 }
                 int new_ratio = (long)w * th != (long)h * tw;
                 tw = w; th = h;
+                g_pic_aspect = (double)w / h;
                 if (new_ratio) report_display(win, gpu, max_tex, tw, th);
                 overlay_drawn = 1;          /* the layer below is cleared at the new size */
             }

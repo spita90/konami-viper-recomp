@@ -212,16 +212,20 @@ static void dump_frames_loop(void) { for (;;) pause(); }
 #endif
 
 /* scripted input for tests: RT_INPUT="20.0:3=fb,20.2:3=ff" (seconds:port=hex);
- * ports 0-7 = digital IN0-7, 10-13 = analog positions AN0-3 (16-bit two's complement, -255..255) */
+ * ports 0-7 = digital IN0-7, 10-13 = analog positions AN0-3 (16-bit two's complement, -255..255),
+ * 20-23 = light gun positions GUN0-3 (P1 X, P1 Y, P2 X, P2 Y; profile inputs.lightgun) */
 extern uint8_t g_in[8];
 extern int16_t g_analog[4];
+extern uint16_t g_gun[4];
 typedef struct { double t; int port; uint16_t v; } InEv;
 static InEv g_inev[200];
 static void inev_fire(void *arg) {
     InEv *e = (InEv *)arg;
-    if (e->port >= 10) g_analog[(e->port - 10) & 3] = (int16_t)e->v;
+    if (e->port >= 20) g_gun[(e->port - 20) & 3] = e->v;
+    else if (e->port >= 10) g_analog[(e->port - 10) & 3] = (int16_t)e->v;
     else g_in[e->port & 7] = (uint8_t)e->v;
-    rt_log("input: %s%d = %02x\n", e->port >= 10 ? "AN" : "IN", e->port >= 10 ? e->port - 10 : e->port, e->v);
+    rt_log("input: %s%d = %02x\n", e->port >= 20 ? "GUN" : e->port >= 10 ? "AN" : "IN",
+           e->port >= 20 ? e->port - 20 : e->port >= 10 ? e->port - 10 : e->port, e->v);
 }
 static void inev_setup(void) {
     const char *s = getenv("RT_INPUT");
@@ -314,7 +318,8 @@ static int run_first_time_calibration(const char *self, const char *work, const 
     if (!k_calibration_script[0]) {
         if (copy_file(nvram, nvsave)) return -1;
     } else {
-        fprintf(stderr, "first run: calibrating steering and pedals in TEST MODE (a few seconds)...\n");
+        fprintf(stderr, "first run: calibrating %s in TEST MODE (a few seconds)...\n",
+                GAME_LIGHTGUN ? "the guns" : "steering and pedals");
         if (run_scripted_pass("calibration", k_calibration_script, GAME_CALIBRATION_SECONDS, self, work, nvram, nvsave,
                               beside_exe(GAME_FIRST_RUN_LOG))) return -1;
     }

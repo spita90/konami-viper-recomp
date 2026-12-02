@@ -84,7 +84,9 @@ The profile fields:
     `[y, characters]`, where a space marks an unused cell; `flip: true` for textures stored
     bottom row first (Xtrial Racing's), turned upright once when the font is loaded;
   - `menu_side`: `right` puts the attract menu at the lower right instead of the lower left
-    (Xtrial: the demo's timer is on the left);
+    (Xtrial: the demo's timer is on the left), `upper_left` or `upper_right` at the top (Jurassic
+    Park III: its attract's legal notice, title logo and ESCAPE tutorial have their text at the
+    bottom);
   - `name_entry`: the rankings' name entry (section 5a). `chars` are the characters of the
     game's wheel from index 0, followed by DEL and END; `index_reg` is the register holding the
     wheel index at the `name_index` hook, `index_field` (optional) a 16-bit copy of it at
@@ -259,6 +261,88 @@ between):
   read as it is, so it is copied from the VRAM (the alpha nibble × 17 as A8) once the texture's
   CRC-32 matches, checked every 16 frames until then (the menu appears with the attract mode,
   after the boot, when it is long loaded).
+
+What Jurassic Park III (ver EBC `jpark3`, ver UBC `jpark3u`) needs (playable in both modes,
+played by hand with the mouse; checked headless: boot, attract, coins, a stage with shots and
+reloads, TEST MODE, GUN CHECK, the first-run calibration of both versions, the enhanced menus,
+OPTIONS, START GAME and MAIN MENU from the pause; the touch controls are not tried on a phone yet):
+- **Layout:** Xtrial Racing's modules at the low addresses (game `0x38040`, fpga `0x40000`, gl
+  `0x20000`, sound `0x940000`); the kernel at 0 with Thrill Drive 2's header. The `gl`
+  dispatcher is Thrill Drive 2's at the same address (`0x211C8`). IN2 `0x4F` (MAME's defaults).
+  Ver UBC (`jpark3u`) inherits the profile and has its own NVRAM (0x1FF8 bytes, as in MAME); it
+  boots (RTC OK), and its CONTINUE costs 2 coins.
+- **Light guns** (profile `inputs.lightgun`, `GAME_LIGHTGUN`): the game reads `0xFFEA0000`-`7` at
+  `0x42918`, four big-endian 16-bit positions (P1 X, P1 Y, P2 X, P2 Y; X taken as 12 bits, Y as
+  10), and writes 0 to `0xFFEA0000` after each read. MAME's ranges, X `0x0E0`-`0x510` and Y
+  `0x020`-`0x1AF`, cover the whole screen (checked in GUN CHECK); the default is the centre
+  (`0x2F8`, `0xE7`). A position outside them is off-screen: a shot there reloads. The triggers are
+  IN4 bit 6 (P1) and bit 7 (P2); MAME has the ESCAPE buttons on IN5 bits 6 (right) and 7 (left).
+  Each pull flashes the screen for one frame (the optical gun's flash). In TEST MODE 1P START moves
+  up, 2P START (IN3 bit 5) down, the trigger executes.
+- **First run:** SCREEN CALIBRATE with both guns at the centre of the frontend's range (profile
+  `calibration`, 40 s, the same for both versions): TEST, 2P START to GUN CHECK, the trigger, TEST =
+  CALIBRATION, the P1 then the P2 trigger (SHOT THE SCREEN CENTER), NOW SAVING, 1P START held with
+  the trigger to leave, 1P START to GAME MODE, the trigger. The calibration lands at `0x634` and
+  near `0xC67` (and their copies). `calibration.nvram_set` writes SOUND OPTIONS' factory setting
+  (`0x88` = `0x28`: attract sound ALL THE TIME, volume 20); the dumps have COMPLETE OFF and 4.
+- **NVRAM options:** the block runs from `0x7C` to the checksum word `0xA0`, with a copy `0xFFC`
+  higher (`0x1078`): GAME OPTIONS `0x7C`-`0x83` (difficulty, continuation, continue period 5-30 s,
+  bullets 4/6/8, violence, record saving), SOUND OPTIONS `0x88` (attract sound bits 6-7, volume
+  bits 1-5, 0-30), FREE PLAY `0x8C` bit 7. A GAME OPTIONS save is written a few seconds after
+  NOW SAVING appears.
+- **Enhanced mode:** the attract hook is the free-play branch of the credit display (`0xB9760`,
+  which draws FREE PLAY at the bottom; in a game the corner says PRESS START BUTTON TO PLAY, from
+  another routine). PRESS 1P/2P START BUTTON (`0xCA14C`) and FREE PLAY (`0xCA2BC`) are blanked.
+  The menus use the game's stencil font (A8, `_unk/e164f356.bin` at `0x431C`, VRAM `0x78100`,
+  ASCII on a 16x32 grid). LANGUAGE is `0x80` (not in ver EBC's TEST MODE): 0 Japanese (HOW TO
+  PLAY, the subtitles, the HUD's texts), 1 English; the game also names HANGUL to ITALIAN, but any
+  other value shows English. Widescreen: Thrill Drive 2's `gl` library and state, its hooks
+  matched by the code around them (section 5c); the guns below. Frames in between: TD2's
+  `interp_flush` and `interp_swap` (`0x20714`, `0x2A3EC`) and its naming (`call_op` `0x3B`);
+  checked headless (`RT_INTERP=120`, `RT_INTERP_CHECK=1`, 70 s of attract, the intro and a stage
+  with shots, 4:3 and 16:9): the RAM, the VRAM and the device identical, none stopped, 99.2% of
+  the objects paired in the intro and 99.6-99.8% in play. A dinosaur is a skin plus rigid parts
+  (claws, teeth, eyes: `05` + `3B` each): the skin is strips (`18 05 nnnn`, 8 words a vertex: s,
+  t, normal, position) the CPU moves each frame, in world space, after a `05` with the camera's
+  matrix, with texture (`29`) and material commands between them up to the next matrix. Only the
+  matrices were interpolated, so the parts moved halfway and the skin stayed where the game frame
+  puts it: the parts came off it, and dark or blue-sky cracks opened at the joints (60 and 120 FPS).
+  With `interp.skin` (`GAME_ENH_INTERP_SKIN`) a skin is paired by its vertices (all of them share
+  the camera's matrix): the same first strip, size and first texture coordinates, the nearest
+  first vertex; then each vertex's normal and position are interpolated, strip by strip while
+  both frames' strips are the same. 100 s of attract with `RT_INTERP_CHECK=1`: identical, none
+  stopped. The attract menu is at the upper left
+  (`menu_side`): at the lower left it covered the legal notice and the title logo; at the top it
+  covers the start of the ESCAPE tutorial's banner, the rankings' first places and the dinosaurs'
+  names on their presentation screens. CONTROLS shows
+  only STICK RESPONSE and INPUT MAPPING (no wheel, pedals, force feedback or rumble: the game's
+  writes to `0xFFE20000` are a constant `0x07`, the motor off), and INPUT MAPPING lists the gun's
+  actions over the same bindings: TRIGGER (the accelerator's), RELOAD (the brake's), ESCAPE LEFT
+  and RIGHT (the steering's), START, PAUSE.
+- **Controls** (`gun_inputs` in `frontend_sdl.c`, P1 only for now): the mouse aims (the pointer
+  becomes a crosshair). Its position in the game's 4:3 area, as tall as the picture and centred,
+  is scaled to the ranges above; outside it, the gun is off the screen. In widescreen the whole
+  wider picture is the gun's range: the direct gun's conversion (`0x446F8`) takes the position as
+  (X − calibrated centre) × 0.4725 pixels and keeps it only between −252 and +252 (else off
+  screen, a reload); the profile's `widescreen.scale_x` multiplies those three floats
+  (`0xCFE6C`, `0xCFE70`, `0xCFE78`, read by no other code) by k. The centre stays where it was,
+  the 4:3 edges too, and a shot in the margins passes the check; its ray uses the game's own 4:3
+  frustum (the camera record copied at `0x3F77C`), which the widening does not touch, so it hits
+  what is drawn there. Checked headless at 16:9: a shot in the left margin spends a bullet, one
+  off the picture reloads. Left button = trigger,
+  right button = a shot off the screen (a reload). The driving bindings keep working: the
+  accelerator's (↑/W, R2, A) is the trigger, the brake's (↓/S, L2, X) the reload, the steering's
+  (←/→, A/D, D-pad) the ESCAPE buttons. A gamepad's left stick moves the mouse pointer (full tilt
+  crosses the game in 0.6 s, with the STICK RESPONSE curve), so both share one sight. In the
+  phone apps (`touch.c`, layout `L_GUN`) a finger on the picture aims there and holds the
+  trigger, one off it (the bars at the sides) reloads, ESCAPE left and right are at the bottom
+  corners, START and pause (classic: COIN) at the top; the mouse SDL makes from the touches is
+  ignored.
+- **Serial gun board, not needed:** `0x39280` picks the gun by the region in the NVRAM header (a
+  table of nine `G?B41` codes at `0xC9E94`): the `GN` versions (JAC, AAC, JRC, XAC) use an external
+  gun board on UART channel 1 when DIP SW:3 is off (19200 8N1, interrupt-driven, packets `0x80`
+  with two 12-bit coordinates in 6-bit characters, parser `0x42B50`); the `GK` versions (UBC,
+  EBC, KBC) and `GQ` (JBC, XBC) read the registers above. Both dumps are `GK`.
 
 ## 2. Boot chain (reverse engineering)
 
@@ -593,6 +677,11 @@ The modules use the PowerOpen/AIX ABI: function pointers are descriptors `{code,
     `axis_value` maps rest..full to 0..1 in place of the whole axis (the same small dead zone
     at rest, then `BRAKE_GAIN`); one not pressed keeps what it had. For a pedal that does not
     reach the end of its axis. A binding made again starts uncalibrated.
+  - **An axis not reported yet** (`Dev.idle`): SDL and DirectInput give 0, the middle, for an
+    axis until the device sends a report, and many pedals send one only once pressed: a pedal
+    bound there read half pressed, calibrated or not (Xtrial Racing, accelerator over a quarter at
+    the start: the cars covered with a sheet, issue #33). Each axis is idle from the device's
+    opening until it reads anything but 0, and an idle axis reads at rest (`bind_value`).
   - The wheel selects (course, transmission, Xtrial's colour, Code One Dispatch's scene): a bound
     steering wheel picks by its position, as on the cabinet (GTI Club 2's MOUNTAIN is full lock
     left: about 120 degrees at 30%); the keys and the pads step through the choices. Stepping with the wheel (a step each
@@ -869,8 +958,9 @@ classic mode is unchanged. Headless runs follow the same default: tests of the c
     2 Italian); `0x93` bit 6 music in game.
   - The profile's `game_options` lists what the OPTIONS pages show: `page` (game or sound),
     English and Italian `label`, `addr`, `size` (1 byte or 2 for a big-endian word), `shift`,
-    `bits`, `min`, `max`, English|Italian `values` (or a named set, or none for numbers), and
-    `language` on the field the menus follow.
+    `bits`, `min`, `max`, `step` (default 1: Jurassic Park III's continue time runs 5-30 by 5,
+    its bullets 4-8 by 2; numbers only), English|Italian `values` (or a named set, or none for
+    numbers), and `language` on the field the menus follow.
 - **Applying:** the game reads its settings only at boot. Changing them live does nothing: a
   language poked into the NVRAM during the attract mode shows no effect, and neither does
   leaving TEST MODE through GAME MODE. So on leaving OPTIONS with changes, the guest thread
@@ -892,6 +982,10 @@ classic mode is unchanged. Headless runs follow the same default: tests of the c
   - RESUME continues. MAIN MENU returns to the attract mode the way a cabinet does. TEST opens
     TEST MODE; after 12 s the script moves to GAME MODE (profile `test_menu_game_mode`: TD2 EBB
     and GTI Club 2 EAA 13; GTI Club 2 JAB and TD2 JAA and AAA 12) and presses START; it ends when the attract hook runs again.
+    The buttons are SHIFT UP (one item) and START (select) unless the profile's `test_menu_keys`
+    says otherwise (`step` and `select`, each `[port, mask]` of IN3 or IN4): Jurassic Park III
+    moves up with 1P START (from I/O CHECK one press wraps to GAME MODE) and selects with the P1
+    trigger.
   - The whole return runs fast-forwarded behind the loading screen: about 25–30 emulated
     seconds, a few real ones. While it runs, the enhanced layer owns IN3 and IN4
     (`enh_inputs_owned()`), and the frontend does not overwrite them.
@@ -1188,6 +1282,11 @@ the game's scene with every object moved to where it is at that moment, between 
   frame against the screen, smooth for a second and uneven the next (a simulation of the
   scheduling: 504 gaps of 1 and 175 of 2 in 6 s at "120", all 2 after). `RT_FPS_STATS=1` logs
   each second the vsyncs, the frames shown and how many vsyncs apart.
+- **Checking headless:** the frames in between need the GPU path, which a headless run has only
+  with `RT_GPU_CAPTURE` (a capture past the end of the run, `file:999999:1`, records nothing).
+  While capturing the software rasterizer draws too, but not in the sandbox (`gpu_soft_too`), as
+  without the capture: it drew the frames in between into the real colour buffers there, and
+  `RT_INTERP_CHECK` reported VRAM differences a window never has (Jurassic Park III's intro).
 - **Checked** (`RT_INTERP_CHECK=1`, 60 s of attract and race at 60, 120 and 240 fps, up to 5,771
   frames in between): the RAM, the VRAM outside the FIFO and the device's state identical before
   and after. With the original matrices a frame in between is the real one, pixel for pixel.
@@ -1463,6 +1562,12 @@ transform, keeps its 4:3 layout in the centre.
 
 **Speed** (Apple Silicon, GTI Club 2, 125 emulated seconds of attract and race): 1X 4:3 12.6 s,
 16:9 14.6 s, 21:9 16.7 s; 2X 4:3 30.6 s, 16:9 37.3 s, 21:9 46.1 s.
+
+**Floats scaled by k** (profile `widescreen.scale_x`, `GAME_ENH_WIDE_SCALE_X`): addresses of
+game constants multiplied by k, with their values read from the module file when the config is
+generated; `wide_tick` writes one only where it finds that value or the one it wrote, so not
+before the module is loaded, and again after a reload. Jurassic Park III uses it for its light
+guns (section 1).
 
 **Known limits.** Elements that the original kept just off screen can show at the sides (TD2's
 crash captions scrolling in). The in-car start camera of TD2 shows the edge of its cockpit
@@ -2338,7 +2443,7 @@ python3 recomp/coverage.py thrild2 [module]   # coverage report
 ./td2                           # play (SDL window), enhanced mode
 ./td2 --classic                 # play, classic mode
 ./td2 --headless --seconds 5    # headless run with log (testing)
-RT_INPUT="12:3=fb,12.2:3=ff" ./td2 --headless ...   # scripted input (s:port=hex)
+RT_INPUT="12:3=fb,12.2:3=ff" ./td2 --headless ...   # scripted input (s:port=hex; 10-13 analog, 20-23 light guns)
 make EXTRA=-DRT_TRACE           # ring buffer of the last executed blocks, included in dumps
 RT_MMIO_LOG=10000 RT_MMIO_RANGE=fe000000-feffffff ./td2   # log MMIO accesses
 ./td2 --frames DIR --frame-every 60   # dump video frames (PPM)

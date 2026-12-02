@@ -12,6 +12,9 @@ typedef struct {
     double steer;               /* its position, -1..1, before the response curve */
     int gas, brake, shift_up, shift_down, start, coin;
     int keyboard;               /* KEYS was tapped: show or hide the on-screen keyboard */
+    int gun_on;                 /* a gun game: a finger on the game's area, which aims and fires */
+    float gun_x, gun_y;         /* where, in window points */
+    int reload, escape_left, escape_right;   /* a finger off the game's area; the ESCAPE buttons */
 } TouchOut;
 
 int touch_init(void);                                   /* 1 if the touch controls are on */

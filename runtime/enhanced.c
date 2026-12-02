@@ -158,9 +158,23 @@ static void set_aspect(int a) {              /* the Voodoo margin follows from t
     if (GAME_ENH_WIDE_VIEWPORT) voodoo_set_wide(k_wide_margin[a]);
 }
 
+/* floats of the game scaled by k (profile widescreen.scale_x): Jurassic Park III's gun position x
+ * scale and on-screen limits, so that the whole widened picture is the gun's range and a shot in
+ * the margins hits there (its ray uses the game's own 4:3 frustum). Written only over the module's
+ * value or the one written before: not before the module is loaded, again if it is reloaded */
+static const struct { uint32_t addr; float orig; } k_wide_scale_x[] = GAME_ENH_WIDE_SCALE_X;
+static float g_scale_x_set[8];
+
 static void wide_tick(int aspect) {         /* guest thread, every frame: follow the option */
     if (!GAME_ENH_WIDE_VIEWPORT) return;
     g_wide_k = (512.0 + 2 * k_wide_margin[aspect]) / 512.0;
+    for (int i = 0; k_wide_scale_x[i].addr && i < 8; i++) {
+        float v = LDF32(k_wide_scale_x[i].addr), want = (float)(k_wide_scale_x[i].orig * g_wide_k);
+        if (v != want && (v == k_wide_scale_x[i].orig || (g_scale_x_set[i] != 0 && v == g_scale_x_set[i]))) {
+            STF32(k_wide_scale_x[i].addr, want);
+            g_scale_x_set[i] = want;
+        }
+    }
     for (int s = 0; s < 2; s++)
         if (g_slot_k[s] && g_slot_k[s] != g_wide_k) { widen_slot(s, g_wide_k / g_slot_k[s]); g_slot_k[s] = g_wide_k; }
     if (g_vp_k && g_vp_k != g_wide_k) {
@@ -908,11 +922,12 @@ static void fps_tick(const uint32_t *buf, int w, int h) {
 
 /* ================================================================== game options (NVRAM fields) */
 /* The TEST MODE settings the OPTIONS pages edit: a field of `bits` at `shift` in the byte (size 1)
- * or big-endian word (size 2) at `addr` of the option block. Values run from min to max; `values`
- * holds "english|italian" labels, one per line (NULL: shown as numbers). */
+ * or big-endian word (size 2) at `addr` of the option block. Values run from min to max by `step`
+ * (0: 1); `values` holds "english|italian" labels, one per line (NULL: shown as numbers). */
 typedef struct {
     int page; const char *label_en, *label_it; uint32_t addr; int size, shift, bits, min, max, language;
     const char *values;
+    int step;
 } GameOption;
 static const GameOption k_game_options[] = GAME_ENH_GAME_OPTIONS;
 #define MAX_GAME_OPTIONS 16
@@ -954,8 +969,9 @@ static const char *option_value_text(const GameOption *o, int v, int lang, char 
 static void options_read(void) {
     const uint8_t *nv = hw_nvram();
     for (int i = 0; i < g_n_game_options; i++) {
-        int v = (int)field_get(nv, &k_game_options[i]);
-        if (v < k_game_options[i].min || v > k_game_options[i].max) v = k_game_options[i].min;
+        const GameOption *o = &k_game_options[i];
+        int v = (int)field_get(nv, o), step = o->step > 0 ? o->step : 1;
+        if (v < o->min || v > o->max || (v - o->min) % step) v = o->min;
         g_opt_value[i] = v;
     }
     g_opt_dirty = 0;
@@ -1115,9 +1131,27 @@ static int g_detect_result;                 /* DETECT FFB DIRECTION: 0 not run, 
 static int g_pcal_result;                   /* PEDAL CALIBRATION: 0 not run, 1 done, 2 no pedal pressed */
 static volatile int g_pcal_open;            /* its screen: 1 feet off the pedals, 2 pressing them (wheel.c watching) */
 static void pcal_close(int keep);
+#if GAME_LIGHTGUN
+/* a gun game (frontend_sdl.c, gun_inputs): the accelerator's bindings pull the trigger, the brake's
+ * reload, the steering's are the ESCAPE buttons; the mouse and a pad's stick aim */
+static const int k_bind_act[] = { ACT_GAS, ACT_BRAKE, ACT_STEER_LEFT, ACT_STEER_RIGHT, ACT_START, ACT_PAUSE };
+#else
 static const int k_bind_act[] = { ACT_STEER, ACT_STEER_LEFT, ACT_STEER_RIGHT, ACT_GAS, ACT_BRAKE, ACT_HANDBRAKE,
                                    ACT_SHIFT_UP, ACT_SHIFT_DOWN, ACT_GEAR_1, ACT_GEAR_2, ACT_GEAR_3, ACT_GEAR_4,
                                    ACT_GEAR_5, ACT_GEAR_6, ACT_START, ACT_PAUSE };
+#endif
+/* an action's name in INPUT MAPPING: a gun game's own for the actions it uses differently */
+static const char *bind_action_name(int act, int lang) {
+    if (GAME_LIGHTGUN) {
+        static const struct { int act; const char *name[2]; } k_gun[] = {
+            { ACT_GAS, { "TRIGGER", "GRILLETTO" } }, { ACT_BRAKE, { "RELOAD", "RICARICA" } },
+            { ACT_STEER_LEFT, { "ESCAPE LEFT", "SCHIVA A SINISTRA" } },
+            { ACT_STEER_RIGHT, { "ESCAPE RIGHT", "SCHIVA A DESTRA" } }, { ACT_START, { "START", "START" } } };
+        for (size_t i = 0; i < sizeof k_gun / sizeof *k_gun; i++)
+            if (k_gun[i].act == act) return k_gun[i].name[lang != 0];
+    }
+    return wheel_action_name(act, lang);
+}
 #define BIND_ACTS ((int)(sizeof k_bind_act / sizeof *k_bind_act))
 #define BIND_ROWS (BIND_ACTS + 2)
 static volatile int g_returning;           /* MAIN MENU from the pause: back to the attract */
@@ -1234,9 +1268,9 @@ enum { PC_STICK, PC_RUMBLE, PC_STEERING, PC_FFB, PC_MAPPING };
 static int pause_controls_items(int *items) {
     int n = 0;
     items[n++] = PC_STICK;
-    items[n++] = PC_RUMBLE;
+    if (!GAME_LIGHTGUN) items[n++] = PC_RUMBLE;     /* Jurassic Park III drives no motor */
 #ifndef VIPER_MOBILE
-    items[n++] = PC_FFB;
+    if (!GAME_LIGHTGUN) items[n++] = PC_FFB;
     items[n++] = PC_MAPPING;
 #endif
 #ifdef VIPER_MOBILE
@@ -1297,16 +1331,18 @@ static int page_rows(int page, int *rows) {
     int n = 0;
     if (page == PAGE_CONTROLS) {
         rows[n++] = -9;
-        rows[n++] = -5;
+        if (!GAME_LIGHTGUN) rows[n++] = -5;        /* Jurassic Park III drives no motor */
 #ifndef VIPER_MOBILE                           /* wheels and the bindings (wheel.c) */
-        rows[n++] = -20;
-        rows[n++] = -21;
-        rows[n++] = -22;
-        rows[n++] = -27;
-        rows[n++] = -23;
-        rows[n++] = -24;
-        rows[n++] = -25;
-        rows[n++] = -28;
+        if (!GAME_LIGHTGUN) {                      /* a gun game has no wheel, pedals or force feedback */
+            rows[n++] = -20;
+            rows[n++] = -21;
+            rows[n++] = -22;
+            rows[n++] = -27;
+            rows[n++] = -23;
+            rows[n++] = -24;
+            rows[n++] = -25;
+            rows[n++] = -28;
+        }
         rows[n++] = -26;
 #endif
 #ifdef VIPER_MOBILE
@@ -1364,8 +1400,9 @@ static void page_change(int row, int dir) {
     }
     if (row == -4) { g_set.aspect = (g_set.aspect + dir + N_ASPECTS) % N_ASPECTS; set_aspect(g_set.aspect); settings_save(); return; }
     const GameOption *o = &k_game_options[row];
-    int v = g_opt_value[row] + dir, span = o->max - o->min + 1;
-    g_opt_value[row] = o->min + ((v - o->min) % span + span) % span;
+    int step = o->step > 0 ? o->step : 1, n = (o->max - o->min) / step + 1;
+    int k = (g_opt_value[row] - o->min) / step + dir;
+    g_opt_value[row] = o->min + (k % n + n) % n * step;
     g_opt_dirty = 1;
 }
 
@@ -1668,13 +1705,16 @@ static void menu_tick(void) {
         uint64_t now = rt_now();
         if (!g_return_t0) { g_return_t0 = now; g_attract_frame = 0; }
         double t = (double)(now - g_return_t0) / CPU_HZ, t_start = 12.0 + GAME_ENH_TEST_GAME_MODE * 0.8 + 1.0;
-        uint8_t in3 = 0xff, in4 = 0xff;
-        if (t < 0.4) in3 &= (uint8_t)~0x02;                                   /* TEST */
+        /* the TEST MODE menu's buttons (profile test_menu_keys): one moves the cursor towards GAME
+         * MODE (SHIFT UP by default; Jurassic Park III: 1P START, up), one selects (START; the gun
+         * trigger). Only IN3 and IN4 */
+        uint8_t in[5] = { 0, 0, 0, 0xff, 0xff };
+        if (t < 0.4) in[3] &= (uint8_t)~0x02;                                 /* TEST */
         for (int k = 0; k < GAME_ENH_TEST_GAME_MODE; k++)
-            if (t >= 12.0 + k * 0.8 && t < 12.3 + k * 0.8) in4 &= (uint8_t)~0x01;   /* SHIFT UP */
-        if (t >= t_start && t < t_start + 0.3) in3 &= (uint8_t)~0x10;          /* START on GAME MODE */
-        g_in[3] = in3;
-        g_in[4] = in4;
+            if (t >= 12.0 + k * 0.8 && t < 12.3 + k * 0.8) in[GAME_ENH_TEST_STEP_PORT] &= (uint8_t)~GAME_ENH_TEST_STEP_MASK;
+        if (t >= t_start && t < t_start + 0.3) in[GAME_ENH_TEST_SELECT_PORT] &= (uint8_t)~GAME_ENH_TEST_SELECT_MASK;
+        g_in[3] = in[3];
+        g_in[4] = in[4];
         if (t > t_start + 0.5 && g_attract_frame) {
             g_returning = 0; g_screen = SCREEN_MAIN; g_cursor = 0;
             rt_log("enhanced: back to the attract mode\n");
@@ -1853,7 +1893,7 @@ static void draw_bind(uint32_t *fb, int w, int h) {
         uint32_t col = i == cur ? yellow : white;
         char value[160] = "";
         int act = i < BIND_ACTS ? k_bind_act[i] : -1;
-        const char *label = i == BIND_ACTS ? T(T_RESET) : i > BIND_ACTS ? T(T_BACK) : wheel_action_name(act, lang);
+        const char *label = i == BIND_ACTS ? T(T_RESET) : i > BIND_ACTS ? T(T_BACK) : bind_action_name(act, lang);
         if (act >= 0 && cap == act) snprintf(value, sizeof value, "%s", T(act == ACT_STEER ? T_BIND_TURN : T_BIND_PRESS));
         else if (act >= 0)
             for (int k = 0; k < wheel_bind_count(act); k++) {
@@ -2192,7 +2232,8 @@ static void draw_menu(uint32_t *fb, int w, int h) {
     if (g_screen == SCREEN_NET || g_screen == SCREEN_NET_JOIN) { draw_net(fb, w, h); return; }
     int lang = menu_language();
     if (g_screen == SCREEN_MAIN) {
-        /* a compact panel at the lower left (or right: profile menu_side), so the attract stays visible */
+        /* a compact panel at the lower left (or another corner: profile menu_side), so the attract
+         * stays visible */
         const int z = FONT_MEDIUM, step = font_height(z) * 7 / 8, pad = 12;
         int tw = 0, items[MAX_MAIN_ITEMS], n = main_items(items);
         for (int i = 0; i < n; i++) {
@@ -2201,7 +2242,7 @@ static void draw_menu(uint32_t *fb, int w, int h) {
         }
         const int left = GAME_ENH_MENU_RIGHT ? w - 24 - (tw + 2 * pad) : 24;
         int ph = n * step + 2 * pad - (step - font_height(z));
-        int y0 = h - ph - 40;          /* lower left */
+        int y0 = GAME_ENH_MENU_TOP ? 24 : h - ph - 40;
         dim_rect(fb, w, h, left, y0, left + tw + 2 * pad, y0 + ph, 150);
         for (int i = 0; i < n; i++) {
             draw_text(fb, w, h, z, left + pad, y0 + pad + i * step, T(items[i]), i == g_cursor ? yellow : white);

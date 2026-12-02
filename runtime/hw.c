@@ -1087,6 +1087,12 @@ static void lanc_reg_write(uint32_t off, uint8_t v) {
 static uint8_t lanc_ram_read(uint32_t off) { return lanc.ram[off & 0x1fff]; }
 static void lanc_ram_write(uint32_t off, uint8_t v) { lanc.ram[off & 0x1fff] = v; }
 
+/* ================================================================== light guns (profile inputs.lightgun) */
+/* 0xffea0000: four big-endian 16-bit positions, P1 X, P1 Y, P2 X, P2 Y (MAME's GUN0-3; Jurassic Park
+ * III's GK versions read X as 12 bits, Y as 10). MAME's ranges: X 0x0e0-0x510, Y 0x020-0x1af. */
+uint16_t g_gun[4] = { 0x2f8, 0xe7, 0x2f8, 0xe7 };
+static uint8_t gun_read(uint32_t off) { uint16_t v = g_gun[(off >> 1) & 3]; return (uint8_t)((off & 1) ? v : v >> 8); }
+
 /* ================================================================== bus router */
 static uint32_t bytes_read(uint8_t (*fn)(uint32_t), uint32_t off, int size) {
     uint32_t v = 0;
@@ -1153,7 +1159,10 @@ static uint32_t hw_read_(uint32_t ea, int size) {
     if (ea >= 0xffe60000u && ea < 0xffe60008u) return 0;
     if (ea >= 0xffe98000u && ea < 0xffe98008u) return bytes_read(lanc_reg_read, ea & 7, size);
     if (ea >= 0xffe9a000u && ea < 0xffe9c000u) return bytes_read(lanc_ram_read, ea & 0x1fff, size);
-    if (ea >= 0xffea0000u && ea < 0xffea0008u) return size == 1 ? 0xff : 0xffffffffu >> (32 - 8 * size);
+    if (ea >= 0xffea0000u && ea < 0xffea0008u) {
+        if (GAME_LIGHTGUN) return bytes_read(gun_read, ea & 7, size);
+        return size == 1 ? 0xff : 0xffffffffu >> (32 - 8 * size);
+    }
     if (ea >= 0xfff00000u && ea < 0xfff40000u && g_bios) {
         uint32_t v = 0;
         for (int i = 0; i < size; i++) v = (v << 8) | g_bios[(ea - 0xfff00000u + i) & 0x3ffff];

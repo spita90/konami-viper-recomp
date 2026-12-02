@@ -3,8 +3,8 @@
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
 Native PC ports of Konami's **Viper** arcade games: **Thrill Drive 2**, **GTI Club 2**
-(_GTI Club: Corso Italiano_ / _Driving Party: Racing in Italy_), **Xtrial Racing** and
-**Code One Dispatch**.
+(_GTI Club: Corso Italiano_ / _Driving Party: Racing in Italy_), **Xtrial Racing**,
+**Code One Dispatch** and **Jurassic Park III**.
 
 The original PowerPC code is **statically recompiled** into C, so the game runs as native code
 on your machine. A small shared runtime reimplements the arcade board: Voodoo3 graphics, sound,
@@ -91,9 +91,11 @@ two modes and the saves are described in the [guide](docs/GUIDE.md).
 | **Xtrial Racing** (2002)                  | JAB (Japan)    | `xtrial`     | `./xtrial`     | Playable        |
 | **Code One Dispatch** (2000)              | 1.21 UAD (USA) | `code1d`     | `./code1d`     | Playable        |
 | Code One Dispatch                         | 1.16 UAB (USA) | `code1db`    | `./code1db`    | Playable        |
+| **Jurassic Park III** (2001)              | EBC (Europe)   | `jpark3`     | `./jpark3`     | Playable        |
+| Jurassic Park III                         | UBC (USA)      | `jpark3u`    | `./jpark3u`    | Boots and plays |
 
-"Boots and races" means tested with scripted inputs but not yet played by hand. Notes on each
-version are in the [guide](docs/GUIDE.md#game-notes).
+"Boots and races" and "boots and plays" mean tested with scripted inputs but not yet played by
+hand. Notes on each version are in the [guide](docs/GUIDE.md#game-notes).
 
 ## Required files
 
@@ -111,9 +113,13 @@ code1d/        922d02.chd, m48t58_uad.u39,       Code One Dispatch (Ver 1.21, ve
                ds2430_code1d2.u3
 code1db/       922b02.chd, m48t58_uab.u39,       Code One Dispatch (Ver 1.16, ver UAB)
                ds2430_code1d.u3
+jpark3/        b41c02.chd, b41ebc_nvram.u39      Jurassic Park III (ver EBC)
+jpark3u/       b41c02.chd, "b41 ua rtc.u39"      Jurassic Park III (ver UBC)
 ```
 
 Code One Dispatch has its own DS2430 in its folder: from `kviper/` it needs only `941b01.u25`.
+The two Jurassic Park III versions share the same CF card (`b41c02.chd`): one copy in either
+folder is enough.
 
 The files are checked by their SHA1 before the build; the list is in the
 [guide](docs/GUIDE.md#required-files-and-their-sha1).
@@ -158,6 +164,19 @@ macOS and Linux: steering, pedals, paddles, buttons and force feedback.
 - **macOS:** the force feedback covers the Logitech wheels for now.
 
 More in the [guide](docs/GUIDE.md#steering-wheels-and-force-feedback).
+
+**Jurassic Park III** is a light-gun game, for one player for now:
+
+| Action             | Mouse        | Keyboard       | Gamepad     |
+| ------------------ | ------------ | -------------- | ----------- |
+| Aim                | Move it      | —              | Left stick  |
+| Fire               | Left button  | ↑ or W         | R2 (or A)   |
+| Reload             | Right button | ↓ or S         | L2 (or X)   |
+| ESCAPE left, right | —            | ← / → or A / D | D-pad ← / → |
+
+A shot off the picture reloads too, as on the cabinet. The actions can be bound in OPTIONS →
+CONTROLS → INPUT MAPPING (enhanced mode). In the phone apps a finger on the picture aims and
+fires, and the bars at the sides reload.
 
 ## Extra modes
 

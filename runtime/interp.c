@@ -56,9 +56,13 @@ static float g_pair_dist = PAIR_DIST;       /* RT_INTERP_PAIR overrides it (tuni
 #define MAX_BETWEEN 16                      /* frames in between of one game frame, at most */
 #define MAX_SLOTS 32                        /* shadow targets: drawn, waiting for their time */
 #define MAX_RATE 1000                       /* RT_INTERP=1: the screen's refresh */
+#define OP_STRIP 0x18u                      /* inline geometry: 18 ff nnnn, n vertices of format ff */
+#define SKIN_FORMAT 0x05u                   /* s, t, normal, position: 8 words */
+#define SKIN_VERTEX 8
 
 typedef struct { uint32_t s0, n, off; } Flush;          /* list address, words, offset in words[] */
-typedef struct { uint32_t key, pos; float m[12]; int used, pair; float near2; } Obj;   /* pos: index in words[]; near2: RT_INTERP_LOG=4 */
+typedef struct { uint32_t key, pos; float m[12]; int used, pair; float near2; uint32_t skin; int skin_pair, skin_used; } Obj;
+/* pos: index in words[]; near2: RT_INTERP_LOG=4; skin: words of skin strips after the matrix (0: none) */
 typedef struct {
     Flush fl[MAX_FLUSHES];
     int nfl;
@@ -150,6 +154,8 @@ static int matrix_like(const uint32_t *w) {
     return 1;
 }
 
+static int is_strip(uint32_t w) { return w >> 24 == OP_STRIP && ((w >> 16) & 0xff) == SKIN_FORMAT; }
+
 /* the objects of a frame: each 05 matrix, named by the command after it (38: the display list
  * it calls; 18: geometry in the list, its header), or in Thrill Drive 2 by the model it calls */
 static void find_objects(Frame *f) {
@@ -165,11 +171,25 @@ static void find_objects(Frame *f) {
             f->obj = grow(f->obj, &f->capo, f->nobj + 1, sizeof(Obj));
             Obj *o = &f->obj[f->nobj++];
             o->key = w[k + MATRIX_WORDS];
+            o->skin = 0;
+            o->skin_pair = -1;
+#if GAME_ENH_INTERP_SKIN
+            /* Jurassic Park III: a dinosaur's skin is strips with the camera's matrix, the vertices
+             * where the CPU moved them (its rigid parts have their own matrices), with texture
+             * and material commands between them, up to the next matrix: named by its first
+             * strip, and skipped (no matrix in it) */
+            if (o->key >> 24 == OP_STRIP && ((o->key >> 16) & 0xff) == SKIN_FORMAT) {
+                uint32_t j = k + MATRIX_WORDS;
+                while (j < n && !(w[j] == OP_MATRIX << 24 && j + MATRIX_WORDS < n && matrix_like(w + j + 1)))
+                    j += is_strip(w[j]) ? 1 + SKIN_VERTEX * (w[j] & 0xffff) : 1;
+                if (j <= n) o->skin = j - (k + MATRIX_WORDS);
+            }
+#endif
 #if GAME_ENH_INTERP_CALL_OP
             /* Thrill Drive 2 sets the material (1d, 1e, 32, 30, 47, 2e, 46) after the matrix, then
              * calls the model: its name is that call, the first before the next matrix (a small
              * list number, not a float that starts with the same byte) */
-            if (o->key >> 24 != GAME_ENH_INTERP_CALL_OP)
+            if (o->key >> 24 != GAME_ENH_INTERP_CALL_OP && !o->skin)
                 for (uint32_t j = k + MATRIX_WORDS + 1; j < n && j <= k + MATRIX_WORDS + 64; j++) {
                     if (w[j] == OP_MATRIX << 24) break;
                     if (w[j] >> 24 == GAME_ENH_INTERP_CALL_OP && (w[j] & 0xffffff) < 0x10000) { o->key = w[j]; break; }
@@ -183,7 +203,7 @@ static void find_objects(Frame *f) {
             o->pos = f->fl[i].off + k + 1;
             o->used = 0;
             for (int j = 0; j < 12; j++) o->m[j] = as_float(w[k + 1 + j]);
-            k += MATRIX_WORDS;
+            k += MATRIX_WORDS + (o->skin ? o->skin - 1 : 0);
         }
     }
 }
@@ -438,6 +458,55 @@ static size_t pair_renamed(Frame *p, Frame *f, size_t na) {
     return paired;
 }
 
+#if GAME_ENH_INTERP_SKIN
+/* Skins: all of them have the camera's matrix, so the matrix pairs them with any; the vertices
+ * pair them (o->skin_pair): the same mesh (first strip, size, the first vertex's texture
+ * coordinates) and the nearest first vertex, the closest pairs first. A few a frame */
+static void pair_skins(Frame *p, Frame *f) {
+    size_t nc = 0;
+    for (size_t j = 0; j < p->nobj; j++) p->obj[j].skin_used = 0;
+    for (size_t i = 0; i < f->nobj; i++) {
+        const Obj *o = &f->obj[i];
+        if (!o->skin) continue;
+        const uint32_t *a = f->words + o->pos + 12;
+        for (size_t j = 0; j < p->nobj; j++) {
+            const Obj *c = &p->obj[j];
+            if (c->skin != o->skin || c->key != o->key) continue;
+            const uint32_t *b = p->words + c->pos + 12;
+            if (a[1] != b[1] || a[2] != b[2]) continue;
+            float d = 0;
+            for (int k = 6; k < 9; k++) d += (as_float(a[k]) - as_float(b[k])) * (as_float(a[k]) - as_float(b[k]));
+            if (d >= g_pair_dist * g_pair_dist) continue;
+            g_cand = grow(g_cand, &g_cap_cand, nc + 1, sizeof *g_cand);
+            g_cand[nc++] = (Cand){ d, (int)i, (int)j };
+        }
+    }
+    if (nc > 1) qsort(g_cand, nc, sizeof *g_cand, cmp_cand);
+    for (size_t k = 0; k < nc; k++) {
+        Obj *o = &f->obj[g_cand[k].i], *c = &p->obj[g_cand[k].j];
+        if (o->skin_pair >= 0 || c->skin_used) continue;
+        o->skin_pair = g_cand[k].j;
+        c->skin_used = 1;
+    }
+}
+
+/* the vertices of a skin at t between a (p) and b (f): normal and position; texture coordinates,
+ * strips and the commands between them as they are */
+static void blend_skin(const uint32_t *a, const uint32_t *b, uint32_t *out, uint32_t n, float t) {
+    for (uint32_t k = 0; k < n;) {
+        if (!is_strip(b[k])) { k++; continue; }
+        if (a[k] != b[k]) return;                   /* not the same strips */
+        uint32_t end = k + 1 + SKIN_VERTEX * (b[k] & 0xffff);
+        if (end > n) return;
+        for (k++; k < end; k += SKIN_VERTEX)
+            for (int j = 2; j < SKIN_VERTEX; j++) {
+                float x = as_float(a[k + j]);
+                out[k + j] = as_word(x + (as_float(b[k + j]) - x) * t);
+            }
+    }
+}
+#endif
+
 /* each object of f paired with one of the same name in p (o->pair, -1 if none), then the renamed
  * ones; 0 when most of the scene has no pair (a cut, a new screen) */
 static int pair_objects(Frame *p, Frame *f) {
@@ -490,7 +559,12 @@ static int pair_objects(Frame *p, Frame *f) {
             }
             a = ea; b = eb;
         }
-    if (paired * 2 >= f->nobj) paired += pair_renamed(p, f, na);    /* not across a cut */
+    if (paired * 2 >= f->nobj) {                    /* not across a cut */
+        paired += pair_renamed(p, f, na);
+#if GAME_ENH_INTERP_SKIN
+        pair_skins(p, f);
+#endif
+    }
     if (g_log > 2) rt_log("interp: frame %u: %zu objects, %zu paired, %zu anchors\n", g_frames, f->nobj, paired, na);
     if (g_log > 3 && g_frames % 10 == 0)            /* RT_INTERP_LOG=4: the leftovers, with the nearest of their name */
         for (size_t i = 0; i < f->nobj; i++) {
@@ -513,6 +587,10 @@ static void fill(Frame *p, Frame *f, float t) {
     if (t >= 1.0f) return;
     for (size_t i = 0; i < f->nobj; i++) {
         Obj *o = &f->obj[i];
+#if GAME_ENH_INTERP_SKIN
+        if (o->skin_pair >= 0)
+            blend_skin(p->words + p->obj[o->skin_pair].pos + 12, f->words + o->pos + 12, g_out + o->pos + 12, o->skin, t);
+#endif
         if (o->pair < 0) continue;
         float m[12];
         blend(p->obj[o->pair].m, o->m, t, m);

@@ -1,0 +1,16 @@
+{
+  "inherits": "jpark3",
+  "id": "jpark3u",
+  "version": "ver UBC",
+  "mame_set": "jpark3u",
+  "binary": "jpark3u",
+  "status": "in progress",
+  "files": {
+    "nvram": {
+      "name": "b41 ua rtc.u39",
+      "dir": "jpark3u",
+      "sha1": "6292ce0d32afdf6bde33ac7f1f07655fa17282f6",
+      "sha1_note": "0x1ff8 bytes, as in MAME: the clock registers at the end are missing"
+    }
+  }
+}

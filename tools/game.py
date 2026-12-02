@@ -251,7 +251,8 @@ def text_fixes_config(fixes):
 def game_options_config(opts):
     """GAME_ENH_GAME_OPTIONS: the TEST MODE settings the enhanced-mode OPTIONS pages edit in the
     NVRAM. Each field is `bits` wide at `shift` in the byte (size 1) or big-endian word (size 2)
-    at `addr`; values run from min to max, with English|Italian labels (none: shown as numbers)."""
+    at `addr`; values run from min to max by `step` (default 1), with English|Italian labels (none:
+    shown as numbers)."""
     rows = []
     for o in opts or []:
         vals = o.get('values')
@@ -260,7 +261,8 @@ def game_options_config(opts):
         text = c_str("\n".join(f"{en}|{it}" for en, it in vals)) if vals else 'NULL'
         page = {'game': 0, 'sound': 1}[o['page']]
         rows.append(f"{{{page}, {c_str(o['label'][0])}, {c_str(o['label'][1])}, 0x{int(o['addr'], 16):x}, {o.get('size', 1)}, "
-                    f"{o['shift']}, {o['bits']}, {o['min']}, {o['max']}, {1 if o.get('language') else 0}, {text}}}")
+                    f"{o['shift']}, {o['bits']}, {o['min']}, {o['max']}, {1 if o.get('language') else 0}, {text}, "
+                    f"{o.get('step', 1)}}}")
     return "#define GAME_ENH_GAME_OPTIONS {" + ", ".join(rows + ["{-1}"]) + "}"
 
 
@@ -284,6 +286,20 @@ def modes_config(modes):
             continue
         lines.append(f"#define GAME_MODE_{k.upper()} {val(v)}")
     return lines
+
+
+def module_float(g, addr):
+    """The big-endian float at addr in the loaded image of the module that holds it (its load
+    address from the extracted file's directory, work/<id>/fs/manifest.json)."""
+    import struct
+    work = work_dir(g)
+    manifest = {e['name']: e for e in json.load(open(os.path.join(work, 'fs', 'manifest.json')))}
+    for m in g.get('modules') or []:
+        base = int(m['base'], 16) if 'base' in m else int(manifest[m['path']]['load'], 16)
+        data = open(os.path.join(work, 'fs', m['path']), 'rb').read()
+        if base <= addr < base + len(data) - 3:
+            return struct.unpack_from('>f', data, addr - base)[0]
+    raise SystemExit(f"{g['id']}: 0x{addr:x} is in no module")
 
 
 def write_config_header(g, out):
@@ -313,6 +329,7 @@ def write_config_header(g, out):
         "#define GAME_ANALOG_REST {" + ", ".join(str(v) for v in inp['analog_rest']) + "}",
         f"#define GAME_HAS_HANDBRAKE {1 if inp.get('handbrake') else 0}",
         f"#define GAME_MOTOR_CHECK {1 if inp.get('motor_check') else 0}",
+        f"#define GAME_LIGHTGUN {1 if inp.get('lightgun') else 0}",
         f"#define GAME_CALIBRATION_SCRIPT {c_str(cal.get('script', '')) if cal else 'NULL'}",
         f"#define GAME_CALIBRATION_SECONDS {cal.get('seconds', 0)}",
         # NVRAM bytes written after the calibration (settings TEST MODE cannot change): a value, or
@@ -372,6 +389,11 @@ def write_config_header(g, out):
         # widescreen: where the gl library keeps its projection slots and viewport (0: not supported)
         *[f"#define GAME_ENH_WIDE_{k.upper()} 0x{int((enh.get('widescreen') or {}).get(k, '0'), 16):x}u"
           for k in ('proj_matrix', 'proj_frustum', 'proj_slot', 'viewport')],
+        # widescreen: floats of the game multiplied by the width factor k (Jurassic Park III: the gun
+        # position's x scale and its on-screen limits), with their values in the module as loaded
+        "#define GAME_ENH_WIDE_SCALE_X {" + "".join(
+            f"{{0x{int(a, 16):x}u, {module_float(g, int(a, 16))!r}f}}, "
+            for a in (enh.get('widescreen') or {}).get('scale_x', [])) + "{0, 0}}",
         # widescreen: full-picture fast fills of these colours (RGB) fill the margins black
         "#define GAME_ENH_WIDE_BLACK_FILLS {" + "".join(
             f"0x{int(c, 16):06x}u, " for c in (enh.get('widescreen') or {}).get('black_fills', [])) + "0}",
@@ -384,6 +406,9 @@ def write_config_header(g, out):
         # how far an object may move between two frames and still be the same (game units)
         f"#define GAME_ENH_INTERP_PAIR_DIST {float((enh.get('interp') or {}).get('pair_dist', 12))!r}f",
         f"#define GAME_ENH_INTERP_PAIR_REL {float((enh.get('interp') or {}).get('pair_rel', 0))!r}f",
+        # the strips after a matrix are a skin, vertices the CPU moves each frame (Jurassic Park III's
+        # dinosaurs): interpolated too, vertex by vertex
+        f"#define GAME_ENH_INTERP_SKIN {1 if (enh.get('interp') or {}).get('skin') else 0}",
         # draw distance: the word that points to the course's scenery table (0: not supported)
         f"#define GAME_ENH_DRAW_TABLE 0x{int((enh.get('draw_distance') or {}).get('table', '0'), 16):x}u",
         game_options_config(enh.get('game_options')),
@@ -391,9 +416,17 @@ def write_config_header(g, out):
         wheel_select_config(enh.get('wheel_select')),
         text_fixes_config(enh.get('text_fixes')),
         # the attract menu's side: lower left (default) or lower right (Xtrial: the demo's timer is on the left)
-        f"#define GAME_ENH_MENU_RIGHT {1 if enh.get('menu_side') == 'right' else 0}",
+        # the attract menu's corner: lower left (default), `right` (lower right), `upper_left`, `upper_right`
+        f"#define GAME_ENH_MENU_RIGHT {1 if enh.get('menu_side') in ('right', 'upper_right') else 0}",
+        f"#define GAME_ENH_MENU_TOP {1 if enh.get('menu_side') in ('upper_left', 'upper_right') else 0}",
         # TEST MODE main menu index of GAME MODE: the pause menu's "main menu" returns to the attract through it
         f"#define GAME_ENH_TEST_GAME_MODE {enh.get('test_menu_game_mode', -1)}",
+        # the TEST MODE menu's buttons for the return to GAME MODE: [port (3 or 4), mask] that moves
+        # the cursor one item, and the one that selects (default SHIFT UP and START)
+        f"#define GAME_ENH_TEST_STEP_PORT {int(((enh.get('test_menu_keys') or {}).get('step') or [4, '0x01'])[0])}",
+        f"#define GAME_ENH_TEST_STEP_MASK 0x{int(((enh.get('test_menu_keys') or {}).get('step') or [4, '0x01'])[1], 16):02x}",
+        f"#define GAME_ENH_TEST_SELECT_PORT {int(((enh.get('test_menu_keys') or {}).get('select') or [3, '0x10'])[0])}",
+        f"#define GAME_ENH_TEST_SELECT_MASK 0x{int(((enh.get('test_menu_keys') or {}).get('select') or [3, '0x10'])[1], 16):02x}",
         # how long the menu stays up without the attract hook (the attract loop's longest gap)
         f"#define GAME_ENH_MENU_GRACE_FRAMES {int(enh.get('menu_grace_frames', 300))}",
         "#define GAME_ENH_BLANK_STRINGS {" + "".join(f"{{0x{int(b['addr'], 16):08x}u, {c_str(b['text'])}}}, " for b in blanks)

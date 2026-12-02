@@ -10,7 +10,10 @@
  *   - menus (the attract menu, the pause, the options): a tap on an item selects it (enh_menu_tap:
  *     the overlay notes where it drew them), and BACK at the top left (not on the main menu);
  *   - the rankings' name entry: left/right through the letters, OK (the pedal, which takes the
- *     letter shown), DEL, END and KEYS (the on-screen keyboard, to type the name).
+ *     letter shown), DEL, END and KEYS (the on-screen keyboard, to type the name);
+ *   - a gun game (profile inputs.lightgun, instead of driving): a finger on the picture aims
+ *     there and holds the trigger; one outside it (the bars at the sides) shoots off the screen, a
+ *     reload; ESCAPE left and right at the bottom corners, START and pause (classic: COIN) at the top.
  * Nothing is shown behind the LOADING screen. A gamepad in use hides them until the next touch.
  *
  * The layout is in points (the window's units, SDL's touch coordinates) from the short side of
@@ -23,14 +26,16 @@
  */
 #include "runtime.h"
 #include "touch.h"
+#include "game_config.h"
 #include "platform_mobile.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { L_NONE, L_DRIVE, L_MENU, L_NAME };
+enum { L_NONE, L_DRIVE, L_MENU, L_NAME, L_GUN };
 enum { E_STICK, E_GAS, E_BRAKE, E_SHIFT_UP, E_SHIFT_DOWN, E_VIEW, E_PAUSE, E_COIN,
-       E_UP, E_DOWN, E_LEFT, E_RIGHT, E_OK, E_BACK, E_DEL, E_END, E_KEYS, E_COUNT };
+       E_UP, E_DOWN, E_LEFT, E_RIGHT, E_OK, E_BACK, E_DEL, E_END, E_KEYS, E_ESC_L, E_ESC_R,
+       E_AIM, E_RELOAD, E_COUNT };      /* (the last two: a finger on the picture, or off it, in L_GUN) */
 enum { SP_BTN, SP_BTN_ON, SP_PEDAL, SP_PEDAL_ON, SP_RING, SP_KNOB,
        SP_ARROW_U, SP_ARROW_D, SP_ARROW_L, SP_ARROW_R, SP_PAUSE, SP_EXIT, SP_KEYS,
        SP_TXT_GAS, SP_TXT_BRAKE, SP_TXT_VIEW, SP_TXT_COIN, SP_TXT_OK, SP_TXT_BACK, SP_TXT_DEL, SP_TXT_END,
@@ -42,6 +47,7 @@ static const int k_icon[E_COUNT] = {
     [E_SHIFT_DOWN] = SP_ARROW_D, [E_VIEW] = SP_TXT_VIEW, [E_PAUSE] = SP_PAUSE, [E_COIN] = SP_TXT_COIN,
     [E_UP] = SP_ARROW_U, [E_DOWN] = SP_ARROW_D, [E_LEFT] = SP_ARROW_L, [E_RIGHT] = SP_ARROW_R,
     [E_OK] = SP_TXT_OK, [E_BACK] = SP_TXT_BACK, [E_DEL] = SP_TXT_DEL, [E_END] = SP_TXT_END, [E_KEYS] = SP_KEYS,
+    [E_ESC_L] = SP_ARROW_L, [E_ESC_R] = SP_ARROW_R, [E_AIM] = -1, [E_RELOAD] = -1,
 };
 
 typedef struct { int on, rect; float x, y, w, h; } Elem;   /* centre and size, points */
@@ -111,7 +117,7 @@ static int current_layout(void) {
         if (enh_paused() || enh_menu_active()) return L_MENU;   /* (the linked race's question: driving goes on) */
         if (enh_name_entry_active()) return L_NAME;
     }
-    return L_DRIVE;
+    return GAME_LIGHTGUN ? L_GUN : L_DRIVE;
 }
 
 static int kind_of(int e) {
@@ -153,6 +159,12 @@ static void layout(int lay, float ww, float wh) {
         g_idle_x = left + 22 * u;
         g_idle_y = bottom - 22 * u;
         g_e[E_STICK].on = 1;
+    } else if (lay == L_GUN) {
+        circle(E_ESC_L, left + 9 * u, bottom - 9 * u, 9 * u);
+        circle(E_ESC_R, right - 9 * u, bottom - 9 * u, 9 * u);
+        circle(E_VIEW, right - 6.5f * u, top + 6.5f * u, 6.5f * u);           /* START */
+        if (g_enhanced) circle(E_PAUSE, left + 6 * u, top + 6 * u, 6 * u);
+        else circle(E_COIN, right - 22 * u, top + 6.5f * u, 6.5f * u);
     } else if (lay == L_MENU) {
         if (!enh_menu_at_top()) circle(E_BACK, left + 7 * u, top + 7 * u, 7 * u);
     } else if (lay == L_NAME) {
@@ -224,6 +236,14 @@ static int menu_tap(float x, float y) {
     return 1;
 }
 
+/* (x, y) on the picture (letterboxed in the window, wider in widescreen); the frontend maps it to
+ * the guns the same way (gun_inputs) */
+static int in_game_area(float x, float y) {
+    float pa = (float)g_pic_w / g_pic_h, pw = g_ww, ph = g_wh;
+    if (pw / ph > pa) pw = ph * pa; else ph = pw / pa;
+    return x >= (g_ww - pw) / 2 && x < (g_ww + pw) / 2 && y >= (g_wh - ph) / 2 && y < (g_wh + ph) / 2;
+}
+
 static void finger_down(SDL_FingerID id, float x, float y) {
     g_visible = 1;
     Finger *f = NULL;
@@ -236,6 +256,7 @@ static void finger_down(SDL_FingerID id, float x, float y) {
     else if (g_layout == L_DRIVE && enh_link_menu_active() && menu_tap(x, y)) {}   /* LEAVE / STAY */
     else if (g_layout == L_DRIVE && x < g_stick_right && y > g_stick_top && stick_finger() < 0) f->elem = E_STICK;
     else if (g_layout == L_MENU) menu_tap(x, y);
+    else if (g_layout == L_GUN) f->elem = in_game_area(x, y) ? E_AIM : E_RELOAD;
     if (f->elem == F_FREE) f->used = 0;
 }
 
@@ -325,6 +346,14 @@ void touch_output(TouchOut *out) {
     out->shift_down = held[E_SHIFT_DOWN];
     out->start = held[E_VIEW];
     out->coin = held[E_COIN];
+    out->escape_left = held[E_ESC_L];
+    out->escape_right = held[E_ESC_R];
+    for (int i = 0; i < MAX_FINGERS; i++) {         /* the newest finger on the picture aims */
+        const Finger *f = &g_f[i];
+        if (!f->used || g_layout != L_GUN) continue;
+        if (f->elem == E_AIM) { out->gun_on = 1; out->gun_x = f->x; out->gun_y = f->y; }
+        else if (f->elem == E_RELOAD) out->reload = 1;
+    }
     out->keyboard = g_keyboard;
     g_keyboard = 0;
 }
@@ -415,7 +444,7 @@ static void draw_arrow(int sp, int dir) {           /* 0 up, 1 down, 2 left, 3 r
 }
 
 static const char *const k_label[SP_COUNT] = {
-    [SP_TXT_GAS] = "GAS", [SP_TXT_BRAKE] = "BRAKE", [SP_TXT_VIEW] = "VIEW", [SP_TXT_COIN] = "COIN",
+    [SP_TXT_GAS] = "GAS", [SP_TXT_BRAKE] = "BRAKE", [SP_TXT_VIEW] = GAME_LIGHTGUN ? "START" : "VIEW", [SP_TXT_COIN] = "COIN",
     [SP_TXT_OK] = "OK", [SP_TXT_BACK] = "BACK", [SP_TXT_DEL] = "DEL", [SP_TXT_END] = "END",
 };
 static const uint32_t k_label_rgb[SP_COUNT] = {

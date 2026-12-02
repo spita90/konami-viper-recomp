@@ -1,0 +1,449 @@
+{
+  "id": "jpark3",
+  "title": "Jurassic Park III",
+  "aka": [],
+  "version": "ver EBC",
+  "year": 2001,
+  "mame_set": "jpark3",
+  "binary": "jpark3",
+  "status": "in progress",
+  "files": {
+    "chd": {
+      "name": "b41c02.chd",
+      "dir": [
+        "jpark3",
+        "jpark3u"
+      ],
+      "sha1": "fb6b0b43a6f818041d644bcd711f6a727348d3aa",
+      "sha1_note": "internal CHD SHA1 (chdman info)"
+    },
+    "nvram": {
+      "name": "b41ebc_nvram.u39",
+      "dir": "jpark3",
+      "sha1": "26868cf0d14f23f06b81f2df0b4186924439bb43"
+    },
+    "bios": {
+      "name": "941b01.u25",
+      "dir": "kviper",
+      "sha1": "66ff268d5bf78fbfa48cdc3e1b08f8956cfd6cfb"
+    },
+    "ds2430": {
+      "name": "ds2430.u3",
+      "dir": "kviper",
+      "sha1": "ed7cd9b2763b3e377df9663943160f9871f65105"
+    }
+  },
+  "modules": [
+    {
+      "name": "game",
+      "prefix": "g",
+      "path": "game/prog.zin",
+      "layout": "app"
+    },
+    {
+      "name": "fpga",
+      "prefix": "fp",
+      "path": "fpga/prog.zin",
+      "layout": "app"
+    },
+    {
+      "name": "gl",
+      "prefix": "gl",
+      "path": "gl/prog.zin",
+      "layout": "lib"
+    },
+    {
+      "name": "grphinit",
+      "prefix": "gi",
+      "path": "grphinit/prog.zin",
+      "layout": "lib"
+    },
+    {
+      "name": "sound",
+      "prefix": "s",
+      "path": "sound/prog.zin",
+      "layout": "lib"
+    }
+  ],
+  "hints": {
+    "gl": {
+      "local_indirect": {
+        "0x211c8": {
+          "note": "Thrill Drive 2's command-list dispatcher at the same address: bctr from the loop at 0x211a0 into 32-byte handlers from 0x20760",
+          "slots": [
+            "0x20760",
+            "0x211a0",
+            32
+          ],
+          "targets": [
+            "0x211a0"
+          ]
+        }
+      }
+    }
+  },
+  "inputs": {
+    "defaults": [
+      255,
+      255,
+      79,
+      255,
+      255,
+      255,
+      255,
+      255
+    ],
+    "analog_rest": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "defaults_note": "IN2 0x4f: MAME's viper defaults (DIP SW:1-4 off, bit 6 set: clear loads a disk copier)",
+    "lightgun": true,
+    "lightgun_note": "P1/P2 optical guns read at 0xffea0000 (MAME's GUN0-3: X 12 bits, Y 10 bits) by the GK versions (EBC, UBC, KBC). The GN versions (JAC, AAC, JRC, XAC) use a serial gun board on UART channel 1 instead when DIP SW:3 is off (0x39280); not emulated, no dump"
+  },
+  "calibration": {
+    "script": "20:3=fd,20.3:3=ff,22:3=df,22.2:3=ff,23:4=bf,23.2:4=ff,25:3=fd,25.3:3=ff,27:4=bf,27.2:4=ff,29:4=7f,29.2:4=ff,33:3=ef,33.3:4=bf,33.6:3=ff,33.6:4=ff,35:3=ef,35.2:3=ff,36:3=ef,36.2:3=ff,37:4=bf,37.2:4=ff",
+    "seconds": 40,
+    "note": "SCREEN CALIBRATE with the guns at the centre of the frontend's range (0x2f8, 0xe7, the default): TEST at 20 s, 2P START (down) to GUN CHECK, P1 trigger; TEST = CALIBRATION, P1 trigger (SHOT THE SCREEN CENTER WITH THE 1P GUN), P2 trigger (2P), NOW SAVING; 1P START held + P1 trigger = exit; 1P START twice (up, wrapping to GAME MODE), P1 trigger",
+    "nvram_set": {
+      "0x88": "0x28"
+    },
+    "nvram_note": "SOUND OPTIONS' FACTORY SETTING (the dumps have SOUND IN ATTRACT MODE COMPLETE OFF and volume 4): attract sound ALL THE TIME (bits 6-7 = 0), volume 20 (bits 1-5). The GAME and COIN OPTIONS of the EBC dump are the factory ones"
+  },
+  "enhanced": {
+    "free_play": {
+      "addr": "0x8c",
+      "mask": "0x80",
+      "note": "TEST MODE COIN OPTIONS, FREE PLAY: bit 7 of 0x8c (found by saving it from TEST MODE)"
+    },
+    "blank_strings": [
+      {
+        "addr": "0xca14c",
+        "text": "PRESS 1P/2P START BUTTON"
+      },
+      {
+        "addr": "0xca2bc",
+        "text": "FREE PLAY"
+      }
+    ],
+    "hooks": {
+      "game": {
+        "0xb9760": "attract"
+      },
+      "gl": {
+        "0x217bc": "projection",
+        "0x21ae0": "projection",
+        "0x21b54": "projection",
+        "0x2a928": "projection",
+        "0x215f4": "viewport",
+        "0x2ab68": "viewport",
+        "0x20714": "interp_flush",
+        "0x2a3ec": "interp_swap"
+      }
+    },
+    "hooks_note": "game: attract = the free-play branch of the credit display (0xb96b8; the string block at TOC+0x4c, FREE PLAY at +0x1bc drawn at 0x100,0x174), drawn in the attract mode only (in a game the corner says PRESS START BUTTON TO PLAY, another routine). gl: Thrill Drive 2's library, matched by the code around each of its hooks (the same addresses except 0x2a928 and 0x2ab68, TD2 0x2a888 and 0x2aac8). Frames in between: TD2's interp_flush / interp_swap, matched at 0x20714 and 0x2a3ec",
+    "font": {
+      "note": "the stencil font of the attract and the HUD (PRESS 1P/2P START BUTTON, FREE PLAY, NOW LOADING), A8, VRAM 0x78100: ASCII from space on a 16x32 grid, 16 per row; lowercase below (from y=128, after the CONTINUE PLAY logo), not used. Found with RT_VOODOO_TEXLOG and RT_VOODOO_VRAMDUMP",
+      "file": "_unk/e164f356.bin",
+      "pages": [
+        "0x431c"
+      ],
+      "width": 256,
+      "page_height": 256,
+      "sizes": {
+        "large": {
+          "cell": [
+            16,
+            32
+          ],
+          "scale": 1.25,
+          "rows": [
+            [
+              0,
+              " !\"#$%&'()*+,-./"
+            ],
+            [
+              32,
+              "0123456789:;<=>?"
+            ],
+            [
+              64,
+              "@ABCDEFGHIJKLMNO"
+            ],
+            [
+              96,
+              "PQRSTUVWXYZ[\\]^_"
+            ]
+          ]
+        },
+        "medium": {
+          "cell": [
+            16,
+            32
+          ],
+          "scale": 1.0,
+          "rows": [
+            [
+              0,
+              " !\"#$%&'()*+,-./"
+            ],
+            [
+              32,
+              "0123456789:;<=>?"
+            ],
+            [
+              64,
+              "@ABCDEFGHIJKLMNO"
+            ],
+            [
+              96,
+              "PQRSTUVWXYZ[\\]^_"
+            ]
+          ]
+        },
+        "small": {
+          "cell": [
+            16,
+            32
+          ],
+          "scale": 0.75,
+          "rows": [
+            [
+              0,
+              " !\"#$%&'()*+,-./"
+            ],
+            [
+              32,
+              "0123456789:;<=>?"
+            ],
+            [
+              64,
+              "@ABCDEFGHIJKLMNO"
+            ],
+            [
+              96,
+              "PQRSTUVWXYZ[\\]^_"
+            ]
+          ]
+        }
+      }
+    },
+    "game_options": [
+      {
+        "page": "game",
+        "label": [
+          "LANGUAGE",
+          "LINGUA"
+        ],
+        "addr": "0x80",
+        "size": 1,
+        "shift": 0,
+        "bits": 8,
+        "min": 0,
+        "max": 1,
+        "values": [
+          [
+            "JAPANESE",
+            "GIAPPONESE"
+          ],
+          [
+            "ENGLISH",
+            "INGLESE"
+          ]
+        ],
+        "language": true,
+        "note": "0x80 (the TEST MODE staging copy's +0x28, shown only by the GAME OPTIONS table of some regions, range 0-1): 0 Japanese (HOW TO PLAY, subtitles, the HUD's texts), 1 English; the other names in the game (HANGUL to ITALIAN) are not used: 3 or 6 show English. With Japanese the port's menus stay in English"
+      },
+      {
+        "page": "game",
+        "label": [
+          "DIFFICULTY",
+          "DIFFICOLTA"
+        ],
+        "addr": "0x7c",
+        "size": 1,
+        "shift": 0,
+        "bits": 8,
+        "min": 0,
+        "max": 7,
+        "values": "difficulty"
+      },
+      {
+        "page": "game",
+        "label": [
+          "CONTINUE",
+          "CONTINUA"
+        ],
+        "addr": "0x7e",
+        "size": 1,
+        "shift": 0,
+        "bits": 8,
+        "min": 0,
+        "max": 1,
+        "values": [
+          [
+            "NO",
+            "NO"
+          ],
+          [
+            "YES",
+            "SI"
+          ]
+        ]
+      },
+      {
+        "page": "game",
+        "label": [
+          "CONTINUE TIME",
+          "TEMPO CONTINUA"
+        ],
+        "addr": "0x7f",
+        "size": 1,
+        "shift": 0,
+        "bits": 8,
+        "min": 5,
+        "max": 30,
+        "step": 5
+      },
+      {
+        "page": "game",
+        "label": [
+          "BULLETS",
+          "PROIETTILI"
+        ],
+        "addr": "0x81",
+        "size": 1,
+        "shift": 0,
+        "bits": 8,
+        "min": 4,
+        "max": 8,
+        "step": 2
+      },
+      {
+        "page": "game",
+        "label": [
+          "VIOLENCE",
+          "VIOLENZA"
+        ],
+        "addr": "0x82",
+        "size": 1,
+        "shift": 0,
+        "bits": 8,
+        "min": 0,
+        "max": 1,
+        "values": [
+          [
+            "MILD",
+            "LIEVE"
+          ],
+          [
+            "STRONG",
+            "FORTE"
+          ]
+        ]
+      },
+      {
+        "page": "game",
+        "label": [
+          "SAVE RECORDS",
+          "SALVA RECORD"
+        ],
+        "addr": "0x83",
+        "size": 1,
+        "shift": 0,
+        "bits": 8,
+        "min": 0,
+        "max": 1,
+        "values": [
+          [
+            "NO",
+            "NO"
+          ],
+          [
+            "YES",
+            "SI"
+          ]
+        ]
+      },
+      {
+        "page": "sound",
+        "label": [
+          "ATTRACT SOUND",
+          "SUONO ATTRACT"
+        ],
+        "addr": "0x88",
+        "size": 1,
+        "shift": 6,
+        "bits": 2,
+        "min": 0,
+        "max": 2,
+        "values": [
+          [
+            "ALWAYS",
+            "SEMPRE"
+          ],
+          [
+            "ONE IN FOUR",
+            "UNA SU QUATTRO"
+          ],
+          [
+            "OFF",
+            "MAI"
+          ]
+        ]
+      },
+      {
+        "page": "sound",
+        "label": [
+          "VOLUME",
+          "VOLUME"
+        ],
+        "addr": "0x88",
+        "size": 1,
+        "shift": 1,
+        "bits": 5,
+        "min": 0,
+        "max": 30
+      }
+    ],
+    "game_options_note": "TEST MODE GAME OPTIONS: DIFFICULTY LEVEL 0x7c (0-7 = 1:EASIEST-8:HARDEST), CONTINUATION 0x7e, CONTINUE PERIOD 0x7f (5-30 s by 5), BULLET 0x81 (4, 6, 8), VIOLENT 0x82 (MILD, STRONG), RECORD SAVING 0x83. SOUND OPTIONS 0x88: SOUND IN ATTRACT MODE bits 6-7 (ALL THE TIME, ONCE EVELY 4 CYCLES, COMPLETE OFF), SOUND VOLUME bits 1-5 (0-30). LANGUAGE 0x80 (0 Japanese, 1 English), not in ver EBC's TEST MODE",
+    "test_menu_game_mode": 1,
+    "test_menu_keys": {
+      "step": [
+        3,
+        "0x10"
+      ],
+      "select": [
+        4,
+        "0x40"
+      ],
+      "note": "1P START moves the cursor up (from I/O CHECK, once wraps to GAME MODE), the P1 trigger selects"
+    },
+    "widescreen": {
+      "note": "Thrill Drive 2's gl state at the same addresses. scale_x: the direct gun's x scale (0xcfe6c, raw units to pixels) and on-screen limits (0xcfe70 -252, 0xcfe78 +252) in its conversion at 0x446f8 (the only code that reads them), multiplied by k: the frontend maps the whole widened picture to the gun's range, the centre stays, and a shot in the margins passes the check and hits there (the ray uses the game's own 4:3 frustum, which the widening does not touch)",
+      "proj_matrix": "0x26dc",
+      "proj_frustum": "0x270c",
+      "proj_slot": "0x3460",
+      "viewport": "0x2944",
+      "scale_x": [
+        "0xcfe6c",
+        "0xcfe70",
+        "0xcfe78"
+      ]
+    },
+    "menu_side": "upper_left",
+    "interp": {
+      "call_op": "0x3b",
+      "skin": true,
+      "note": "frames in between (runtime/interp.c): Thrill Drive 2's gl library, so its hooks (interp_flush 0x20714, interp_swap 0x2a3ec, TD2 0x2a34c) and its naming: after a 05 matrix the list sets the material and calls the model with call_op (3b + list number). skin: a dinosaur is a skin, strips of 18 05 nnnn vertices (s, t, normal, position) the CPU moves each frame, drawn with the camera's matrix, plus rigid parts with their own matrices: its vertices are interpolated too, or the parts came off it"
+    }
+  },
+  "nvram_options": {
+    "start": "0x7c",
+    "checksum": "0xa0",
+    "copy": "0xffc",
+    "note": "TEST MODE option block: big-endian 16-bit words from start to the checksum word (included) sum to 0xffff; the game keeps a second copy 0xffc higher (0x1078). GAME OPTIONS 0x7c-0x83 (LANGUAGE 0x80), COIN OPTIONS from 0x8c (FREE PLAY bit 7), SOUND OPTIONS 0x88. Mapped by saving each item from TEST MODE"
+  }
+}

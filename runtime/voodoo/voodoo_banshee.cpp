@@ -1747,7 +1747,7 @@ void voodoo_banshee_device::screen_to_screen_blit(u32 srcx, u32 srcy)
 
 	// rows (and bytes) in the direction the command gives, as the hardware: overlapping
 	// rectangles copy right without a temporary buffer
-	for (s32 i = 0; i < y1 - y0 && span > 0 && (!gpu || gpu_shadow()); i++)
+	for (s32 i = 0; i < y1 - y0 && span > 0 && (!gpu || gpu_soft_too()); i++)
 	{
 		s32 const row = dy > 0 ? i : y1 - y0 - 1 - i, py = sy + row;
 		s64 const da = s64(dstbase) + s64(y0 + row) * dststride + s64(x0) * bpp;

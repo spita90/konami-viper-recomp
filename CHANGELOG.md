@@ -7,7 +7,35 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+### Added
+
+- Jurassic Park III (ver EBC `jpark3`, ver UBC `jpark3u`): the light guns (the
+  registers the GK versions read), aimed with the mouse (a crosshair pointer), a gamepad's stick
+  or a finger in the phone apps; a shot off the picture reloads (right button, the brake's
+  bindings, or the bars at the sides on a phone); the ESCAPE buttons on the steering's bindings.
+  First-run gun calibration (SCREEN CALIBRATE at the centre) and SOUND OPTIONS' factory setting
+  (the dumps have the attract mode silent and volume 4). Enhanced mode: menus in the game's
+  stencil font, free play, GAME and SOUND options, MAIN MENU from the pause; CONTROLS without the
+  wheel's options, and INPUT MAPPING with the gun's actions (TRIGGER, RELOAD, ESCAPE); LANGUAGE
+  (English or Japanese: HOW TO PLAY, the subtitles and the HUD); widescreen (16:10, 16:9, 21:9),
+  where the guns cover the whole wider picture and a shot in the margins hits what is there;
+  frames in between (FRAME RATE 60 and 120), the dinosaurs' skins too (the CPU moves their
+  vertices; only the parts' matrices moved, and the parts came off the body); the attract menu
+  at the upper left (at the lower left it covered the legal notice and the title logo).
+  RecompLauncher builds it too (ver EBC, a tile of its own). The README and the GUIDE list it
+  (versions, files and SHA1s, the gun's controls), and its iOS and Android apps have the game's
+  logo as their icon (`docs/images/icon-jpark3.png`).
+- Game profiles: `inputs.lightgun`, a `step` for the OPTIONS values, `test_menu_keys` (the
+  TEST MODE buttons of the return to GAME MODE) and `widescreen.scale_x` (game floats scaled
+  with the picture's width). Scripted input (`RT_INPUT`) ports 20-23 move the
+  guns.
+
 ### Fixed
+
+- Headless checks of the frames in between (`RT_GPU_CAPTURE` with `RT_INTERP_CHECK`): the
+  software rasterizer, which draws next to the GPU while capturing, also drew the frames in
+  between into the real colour buffers, and the check reported VRAM differences that a window
+  never has. It no longer draws in the sandbox.
 
 - Pedals that report nothing until pressed (SDL and DirectInput read them in the middle until
   then) were half pressed at the start: in Xtrial Racing the cars came covered with a sheet until

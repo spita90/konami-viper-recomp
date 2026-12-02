@@ -1,16 +1,16 @@
 {
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
-  "name": "Konami Viper Recomp: Thrill Drive 2, GTI Club 2, Xtrial Racing & Code One Dispatch",
+  "name": "Konami Viper Recomp: Thrill Drive 2, GTI Club 2, Xtrial Racing, Code One Dispatch & Jurassic Park III",
   "repo": "spita90/konami-viper-recomp",
   "min": "0.90.0-beta.36",
   "game": {
     "kind": "folder",
-    "label": "Folder with your MAME sets: kviper (BIOS) plus any of thrild2, gticlub2, xtrial, code1d (CHD folders included)"
+    "label": "Folder with your MAME sets: kviper (BIOS) plus any of thrild2, gticlub2, xtrial, code1d, jpark3 (CHD folders included)"
   },
   "prepare": {
     "program": ["viper-setup.exe", "viper-setup"],
-    "args": ["--prepare", "--roms", "{game}", "thrild2", "gticlub2", "xtrial", "code1d"],
+    "args": ["--prepare", "--roms", "{game}", "thrild2", "gticlub2", "xtrial", "code1d", "jpark3"],
     "label": "Building the games from your files, about a minute each",
     "timeout": 1800,
     "version": "dev"
@@ -46,6 +46,12 @@
       "name": "Code One Dispatch",
       "args": ["code1d"],
       "saves": ["{install}/code1d_*nvram.bin", "{install}/code1d_*settings.ini"]
+    },
+    {
+      "id": "jpark3",
+      "name": "Jurassic Park III",
+      "args": ["jpark3"],
+      "saves": ["{install}/jpark3_*nvram.bin", "{install}/jpark3_*settings.ini"]
     }
   ],
   "settings": [

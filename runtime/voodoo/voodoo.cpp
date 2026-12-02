@@ -2356,7 +2356,7 @@ u32 voodoo_1_device::reg_fastfill_w(u32 chipmask, u32 regnum, u32 data)
 	if (m_gpu != nullptr)
 	{
 		u32 const pixels = gpu_fastfill(poly);  // recomp: the GPU renderer fills it
-		if (!gpu_shadow())
+		if (!gpu_soft_too())
 			return pixels / 2;
 	}
 	hires_scale_poly(poly, nullptr);
@@ -3541,7 +3541,7 @@ s32 voodoo_1_device::triangle()
 			gpu_soft_margins(poly, soft);
 		pixels = gpu_triangle(poly, vert);      // recomp: the GPU renderer draws it
 	}
-	if (m_gpu == nullptr || gpu_shadow())      // (both while capturing, RT_GPU_CAPTURE)
+	if (m_gpu == nullptr || gpu_soft_too())    // (both while capturing, RT_GPU_CAPTURE)
 	{
 		// recomp: in widescreen, a quad of Thrill Drive 2's motion blur is drawn by blur_quad over the
 		// whole picture (it then needs no rasterizing); one of Xtrial's soft focus is drawn by the
