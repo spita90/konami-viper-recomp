@@ -7,6 +7,8 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+## [0.23.3] - 2026-12-02
+
 ### Fixed
 
 - Code One Dispatch, frames in between (60/120 FPS): thick lines across the road (gaps between
@@ -910,7 +912,8 @@ their builds set.
   (ver EBB) is playable at 30 fps with sound, and steering and pedals are calibrated
   automatically.
 
-[Unreleased]: https://github.com/spita90/konami-viper-recomp/compare/v0.23.2...HEAD
+[Unreleased]: https://github.com/spita90/konami-viper-recomp/compare/v0.23.3...HEAD
+[0.23.3]: https://github.com/spita90/konami-viper-recomp/compare/v0.23.2...v0.23.3
 [0.23.2]: https://github.com/spita90/konami-viper-recomp/compare/v0.23.1...v0.23.2
 [0.23.1]: https://github.com/spita90/konami-viper-recomp/compare/v0.23.0...v0.23.1
 [0.23.0]: https://github.com/spita90/konami-viper-recomp/compare/v0.22.0...v0.23.0
