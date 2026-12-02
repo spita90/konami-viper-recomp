@@ -7,10 +7,12 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-02
+
 ### Added
 
-- Jurassic Park III (ver EBC `jpark3`, ver UBC `jpark3u`): the light guns (the
-  registers the GK versions read), aimed with the mouse (a crosshair pointer), a gamepad's stick
+- Jurassic Park III (ver EBC `jpark3`, ver UBC `jpark3u`): the light guns (the registers the GK
+  versions read), aimed with the mouse (a crosshair pointer), a gamepad's stick
   or a finger in the phone apps; a shot off the picture reloads (right button, the brake's
   bindings, or the bars at the sides on a phone); the ESCAPE buttons on the steering's bindings.
   First-run gun calibration (SCREEN CALIBRATE at the centre) and SOUND OPTIONS' factory setting
@@ -26,9 +28,10 @@ version can change the build, the profiles or the command-line options.
   (versions, files and SHA1s, the gun's controls), and its iOS and Android apps have the game's
   logo as their icon (`docs/images/icon-jpark3.png`).
 - Game profiles: `inputs.lightgun`, a `step` for the OPTIONS values, `test_menu_keys` (the
-  TEST MODE buttons of the return to GAME MODE) and `widescreen.scale_x` (game floats scaled
-  with the picture's width). Scripted input (`RT_INPUT`) ports 20-23 move the
-  guns.
+  TEST MODE buttons of the return to GAME MODE), `menu_side` `upper_left` and `upper_right`,
+  `widescreen.scale_x` (game floats scaled with the picture's width) and `interp.skin` (skins
+  the CPU moves, interpolated vertex by vertex). Scripted input (`RT_INPUT`) ports 20-23 move
+  the guns.
 
 ### Fixed
 
@@ -36,7 +39,6 @@ version can change the build, the profiles or the command-line options.
   software rasterizer, which draws next to the GPU while capturing, also drew the frames in
   between into the real colour buffers, and the check reported VRAM differences that a window
   never has. It no longer draws in the sandbox.
-
 - Pedals that report nothing until pressed (SDL and DirectInput read them in the middle until
   then) were half pressed at the start: in Xtrial Racing the cars came covered with a sheet until
   the accelerator was tapped. An axis that has not reported yet now reads at rest.
@@ -946,7 +948,8 @@ their builds set.
   (ver EBB) is playable at 30 fps with sound, and steering and pedals are calibrated
   automatically.
 
-[Unreleased]: https://github.com/spita90/konami-viper-recomp/compare/v0.23.3...HEAD
+[Unreleased]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/spita90/konami-viper-recomp/compare/v0.23.3...v0.24.0
 [0.23.3]: https://github.com/spita90/konami-viper-recomp/compare/v0.23.2...v0.23.3
 [0.23.2]: https://github.com/spita90/konami-viper-recomp/compare/v0.23.1...v0.23.2
 [0.23.1]: https://github.com/spita90/konami-viper-recomp/compare/v0.23.0...v0.23.1
