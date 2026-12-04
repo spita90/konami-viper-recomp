@@ -7,6 +7,8 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+## [0.24.2] - 2026-12-04
+
 ### Changed
 
 - With the GPU renderer, the frames in between cost about 30% less CPU time in Thrill Drive 2,
@@ -965,7 +967,8 @@ their builds set.
   (ver EBB) is playable at 30 fps with sound, and steering and pedals are calibrated
   automatically.
 
-[Unreleased]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.1...HEAD
+[Unreleased]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.2...HEAD
+[0.24.2]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.1...v0.24.2
 [0.24.1]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.0...v0.24.1
 [0.24.0]: https://github.com/spita90/konami-viper-recomp/compare/v0.23.3...v0.24.0
 [0.23.3]: https://github.com/spita90/konami-viper-recomp/compare/v0.23.2...v0.23.3
