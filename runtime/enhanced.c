@@ -598,6 +598,8 @@ static void settings_load(void) {
         if (sscanf(line, " %63[a-z_] = %d", key, &v) == 2) {
             if (!strcmp(key, "fullscreen")) g_set.fullscreen = v != 0;
             else if (!strcmp(key, "stick_response")) frontend_set_stick_response(v);
+            else if (!strcmp(key, "crosshair")) frontend_set_crosshair(v, frontend_crosshair_size());
+            else if (!strcmp(key, "crosshair_size")) frontend_set_crosshair(frontend_crosshair_color(), v);
             else if (!strcmp(key, "filtering")) g_set.filtering = v == 1;
             else if (!strcmp(key, "renderer")) g_set.renderer = v == 1;
             else if (!strcmp(key, "frame_rate"))
@@ -625,6 +627,10 @@ static void settings_save(void) {
         fprintf(f, "# 0 = AUTO (from the window's height, up to " AUTO_SCALE_TEXT "X), 1-6 = 1X-6X; the software renderer stops at 2X\nresolution = %d\n", g_set.scale);
         fprintf(f, "# 0 = 4:3, 1 = 16:10, 2 = 16:9, 3 = 21:9\naspect = %d\n", g_set.aspect);
         fprintf(f, "stick_response = %d\n", frontend_stick_response());
+        if (GAME_LIGHTGUN)
+            fprintf(f, "# the gun's sight: 0 = the system's pointer, 1-6 = white, red, green, yellow, cyan, magenta\n"
+                       "crosshair = %d\n# 0-2 = small, medium, large\ncrosshair_size = %d\n",
+                    frontend_crosshair_color(), frontend_crosshair_size());
         fprintf(f, "rumble_multiplier = %d\n", frontend_rumble_multiplier());
 #ifdef VIPER_MOBILE
         if (frontend_tilt_available()) fprintf(f, "# touch controls: 0 = the steering stick, 1 = tilt the device\nsteering = %d\n", frontend_steering_mode());
@@ -993,7 +999,8 @@ enum { T_START, T_OPTIONS, T_CREDITS, T_QUIT, T_GAME, T_SOUND, T_DISPLAY, T_BACK
        T_FFB, T_FFB_DEVICE, T_FFB_DIRECTION, T_FFB_TEST, T_FFB_DETECT, T_WHEEL_RANGE, T_WHEEL_DEADZONE, T_MAPPING,
        T_AUTO, T_NORMAL, T_INVERTED, T_RESET, T_BIND_PRESS, T_BIND_TURN, T_BIND_HINT, T_NO_DEVICES, T_NOT_MOVED,
        T_DONE, T_PEDAL_CAL, T_PEDALS_NOT_MOVED, T_PCAL_REST, T_PCAL_REST2, T_PCAL_PRESS,
-       T_PCAL_PRESS2, T_PCAL_PRESS3, T_PCAL_TAKEN, T_PCAL_KEYS, T_PCAL_NO_AXIS, T_PCAL_NONE, T_COUNT };
+       T_PCAL_PRESS2, T_PCAL_PRESS3, T_PCAL_TAKEN, T_PCAL_KEYS, T_PCAL_NO_AXIS, T_PCAL_NONE,
+       T_CROSSHAIR, T_CROSSHAIR_SIZE, T_COUNT };
 static const char *const k_text[T_COUNT][2] = {
     { "START GAME", "INIZIA PARTITA" }, { "OPTIONS", "OPZIONI" }, { "CREDITS", "RICONOSCIMENTI" },
     { "QUIT", "ESCI" }, { "GAME", "GIOCO" }, { "SOUND", "AUDIO" }, { "DISPLAY", "SCHERMO" },
@@ -1056,8 +1063,11 @@ static const char *const k_text[T_COUNT][2] = {
     { "TAKEN", "PRESO" }, { "OK SAVES.  BACK CANCELS.", "OK SALVA.  INDIETRO ANNULLA." },
     { "NO AXIS BOUND", "NESSUN ASSE ASSEGNATO" },
     { "NO PEDAL HAS AN AXIS BOUND.", "NESSUN PEDALE HA UN ASSE." },
+    { "CROSSHAIR", "MIRINO" }, { "CROSSHAIR SIZE", "DIMENSIONE MIRINO" },
 };
 static const char *const k_stick_response_name[] = { "LINEAR", "SOFT", "EXTRA SOFT" };
+static const char *const k_crosshair_name[FRONTEND_CROSSHAIR_COLORS] = { "SYSTEM", "WHITE", "RED", "GREEN", "YELLOW", "CYAN", "MAGENTA" };
+static const char *const k_crosshair_size_name[FRONTEND_CROSSHAIR_SIZES] = { "SMALL", "MEDIUM", "LARGE" };
 static const char *const k_filtering_name[] = { "ORIGINAL", "DISABLED" };
 static const char *const k_renderer_name[] = { "HARDWARE", "SOFTWARE" };
 
@@ -1212,6 +1222,16 @@ int enh_escape(void) {
     return 1;
 }
 
+static void change_crosshair(int dir) {
+    frontend_set_crosshair((frontend_crosshair_color() + dir + FRONTEND_CROSSHAIR_COLORS) % FRONTEND_CROSSHAIR_COLORS,
+                           frontend_crosshair_size());
+    settings_save();
+}
+static void change_crosshair_size(int dir) {
+    frontend_set_crosshair(frontend_crosshair_color(),
+                           (frontend_crosshair_size() + dir + FRONTEND_CROSSHAIR_SIZES) % FRONTEND_CROSSHAIR_SIZES);
+    settings_save();
+}
 static void change_stick_response(int dir) {
     frontend_set_stick_response((frontend_stick_response() + dir + 3) % 3);
     settings_save();
@@ -1264,10 +1284,16 @@ static void pcal_action(int action) {
 
 /* the pause menu's CONTROLS: STICK RESPONSE, RUMBLE STRENGTH, the wheel's force feedback, INPUT
  * MAPPING, STEERING (touch controls with tilt), then BACK */
-enum { PC_STICK, PC_RUMBLE, PC_STEERING, PC_FFB, PC_MAPPING };
+enum { PC_STICK, PC_RUMBLE, PC_STEERING, PC_FFB, PC_MAPPING, PC_CROSSHAIR, PC_CROSSHAIR_SIZE };
 static int pause_controls_items(int *items) {
     int n = 0;
     items[n++] = PC_STICK;
+#ifndef VIPER_MOBILE                            /* the gun's sight: the mouse pointer */
+    if (GAME_LIGHTGUN) {
+        items[n++] = PC_CROSSHAIR;
+        if (frontend_crosshair_color()) items[n++] = PC_CROSSHAIR_SIZE;     /* the system's has its own */
+    }
+#endif
     if (!GAME_LIGHTGUN) items[n++] = PC_RUMBLE;     /* Jurassic Park III drives no motor */
 #ifndef VIPER_MOBILE
     if (!GAME_LIGHTGUN) items[n++] = PC_FFB;
@@ -1289,6 +1315,8 @@ static void pause_action(int action) {
         case ENH_OK: case ENH_LEFT: case ENH_RIGHT:
             if (g_controls_cursor >= n) { if (action == ENH_OK) g_pause_controls = 0; }
             else if (items[g_controls_cursor] == PC_STICK) change_stick_response(action == ENH_LEFT ? -1 : 1);
+            else if (items[g_controls_cursor] == PC_CROSSHAIR) change_crosshair(action == ENH_LEFT ? -1 : 1);
+            else if (items[g_controls_cursor] == PC_CROSSHAIR_SIZE) change_crosshair_size(action == ENH_LEFT ? -1 : 1);
             else if (items[g_controls_cursor] == PC_RUMBLE) change_rumble(action == ENH_LEFT ? -1 : 1);
             else if (items[g_controls_cursor] == PC_FFB) change_ffb(action == ENH_LEFT ? -1 : 1);
             else if (items[g_controls_cursor] == PC_MAPPING) { if (action == ENH_OK) { g_bind_open = 1; g_bind_cursor = 0; } }
@@ -1331,6 +1359,12 @@ static int page_rows(int page, int *rows) {
     int n = 0;
     if (page == PAGE_CONTROLS) {
         rows[n++] = -9;
+#ifndef VIPER_MOBILE                           /* the gun's sight: the mouse pointer */
+        if (GAME_LIGHTGUN) {
+            rows[n++] = -30;
+            if (frontend_crosshair_color()) rows[n++] = -31;   /* the system's has its own size */
+        }
+#endif
         if (!GAME_LIGHTGUN) rows[n++] = -5;        /* Jurassic Park III drives no motor */
 #ifndef VIPER_MOBILE                           /* wheels and the bindings (wheel.c) */
         if (!GAME_LIGHTGUN) {                      /* a gun game has no wheel, pedals or force feedback */
@@ -1369,6 +1403,8 @@ static int page_rows(int page, int *rows) {
 
 static void page_change(int row, int dir) {
     if (row == -9) { change_stick_response(dir); return; }
+    if (row == -30) { change_crosshair(dir); return; }
+    if (row == -31) { change_crosshair_size(dir); return; }
     if (row == -5) { change_rumble(dir); return; }
     if (row == -20) { change_ffb(dir); return; }
     if (row == -21) { wheel_ffb_device_step(dir); return; }
@@ -1971,8 +2007,11 @@ static void draw_pause_controls(uint32_t *fb, int w, int h, int cursor) {
     for (int i = 0; i < n; i++, y += step) {
         uint32_t col = i == cursor ? 0xffd800 : 0xffffff;
         const char *label = items[i] == PC_STICK ? T(T_STICK_RESPONSE) : items[i] == PC_RUMBLE ? T(T_RUMBLE)
+                          : items[i] == PC_CROSSHAIR ? T(T_CROSSHAIR) : items[i] == PC_CROSSHAIR_SIZE ? T(T_CROSSHAIR_SIZE)
                           : items[i] == PC_FFB ? T(T_FFB) : items[i] == PC_MAPPING ? T(T_MAPPING) : T(T_STEERING);
         const char *value = items[i] == PC_STICK ? k_stick_response_name[frontend_stick_response()]
+                          : items[i] == PC_CROSSHAIR ? k_crosshair_name[frontend_crosshair_color()]
+                          : items[i] == PC_CROSSHAIR_SIZE ? k_crosshair_size_name[frontend_crosshair_size()]
                           : items[i] == PC_RUMBLE ? rumble_text(buf, sizeof buf)
                           : items[i] == PC_FFB ? ffb_text(buf, sizeof buf) : items[i] == PC_MAPPING ? ""
                           : T(frontend_steering_mode() ? T_TILT : T_TOUCH);
@@ -2310,6 +2349,8 @@ static void draw_menu(uint32_t *fb, int w, int h) {
                 value = buf;
             }
             else if (rows[i] == -9) { label = T(T_STICK_RESPONSE); value = k_stick_response_name[frontend_stick_response()]; }
+            else if (rows[i] == -30) { label = T(T_CROSSHAIR); value = k_crosshair_name[frontend_crosshair_color()]; }
+            else if (rows[i] == -31) { label = T(T_CROSSHAIR_SIZE); value = k_crosshair_size_name[frontend_crosshair_size()]; }
             else if (rows[i] == -5) { label = T(T_RUMBLE); value = rumble_text(buf, sizeof buf); }
             else if (rows[i] == -20) { label = T(T_FFB); value = ffb_text(buf, sizeof buf); }
             else if (rows[i] == -21) { label = T(T_FFB_DEVICE); value = wheel_ffb_device_name() ? wheel_ffb_device_name() : T(T_AUTO); }

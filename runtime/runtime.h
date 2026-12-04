@@ -210,6 +210,13 @@ static inline uint32_t le_bus_write(uint32_t old, int k, int size, uint32_t v) {
 
 int frontend_stick_response(void); /* 0 linear, 1 soft, 2 extra soft */
 void frontend_set_stick_response(int response);
+/* the light gun's sight: colour 0 = the system's crosshair, 1-6 white, red, green, yellow, cyan,
+ * magenta; size 0-2 small, medium, large */
+#define FRONTEND_CROSSHAIR_COLORS 7
+#define FRONTEND_CROSSHAIR_SIZES 3
+int frontend_crosshair_color(void);
+int frontend_crosshair_size(void);
+void frontend_set_crosshair(int color, int size);
 int frontend_rumble_multiplier(void); /* 100 = default strength, range 0..400 */
 void frontend_set_rumble_multiplier(int percent);
 #ifdef VIPER_MOBILE

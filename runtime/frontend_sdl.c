@@ -385,6 +385,53 @@ static void gear_shifter(Uint32 now) {
  * stick moves the mouse pointer itself: one sight for both. */
 static SDL_Window *g_win;
 static double g_pic_aspect = 4.0 / 3.0;   /* the picture's width / height (wider in widescreen) */
+
+/* the gun's sight (CONTROLS → CROSSHAIR, CROSSHAIR SIZE): the system's crosshair pointer, or one
+ * drawn here in a colour, a ring and a cross with a black edge so that it shows on any picture
+ * (issue #35: the system's was hard to see in the night stage). Made only when the option
+ * changes: the system draws the pointer. */
+static int g_xh_color, g_xh_size = 1;    /* 0 = the system's; sizes small, medium, large */
+static SDL_Cursor *g_xh_cursor;
+static const Uint32 k_xh_rgb[FRONTEND_CROSSHAIR_COLORS] = { 0, 0xffffff, 0xff3030, 0x30ff30, 0xffe000, 0x30e0ff, 0xff40ff };
+static int xh_in(double dx, double dy, double r, double t, double gap, double half, double grow) {
+    double d = sqrt(dx * dx + dy * dy), w = t / 2 + grow;
+    if (fabs(d - r) <= w || d <= w) return 1;                  /* the ring, the dot */
+    double ax = fabs(dx), ay = fabs(dy);                         /* the cross, broken in the middle */
+    return (ax <= w && ay >= gap - grow && ay <= half + grow) || (ay <= w && ax >= gap - grow && ax <= half + grow);
+}
+static void crosshair_apply(void) {
+    if (!g_win || !GAME_LIGHTGUN) return;
+    SDL_Cursor *c = NULL;
+    if (g_xh_color > 0) {
+        static const int k_px[FRONTEND_CROSSHAIR_SIZES] = { 25, 37, 53 };
+        int n = k_px[g_xh_size], k = n / 2;
+        SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, n, n, 32, SDL_PIXELFORMAT_ARGB8888);
+        if (s) {
+            double t = n / 12.0 < 2 ? 2 : n / 12.0, r = n * 0.3, half = n / 2.0 - 1.5, gap = r * 0.45;
+            Uint32 col = 0xff000000u | k_xh_rgb[g_xh_color];
+            for (int y = 0; y < n; y++) {
+                Uint32 *row = (Uint32 *)((Uint8 *)s->pixels + y * s->pitch);
+                for (int x = 0; x < n; x++) {
+                    double dx = x + 0.5 - (k + 0.5), dy = y + 0.5 - (k + 0.5);
+                    row[x] = xh_in(dx, dy, r, t, gap, half, 0) ? col : xh_in(dx, dy, r, t, gap, half, 1) ? 0xff000000u : 0;
+                }
+            }
+            c = SDL_CreateColorCursor(s, k, k);
+            SDL_FreeSurface(s);
+        }
+    }
+    if (!c) c = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_CROSSHAIR);
+    SDL_SetCursor(c);
+    if (g_xh_cursor) SDL_FreeCursor(g_xh_cursor);
+    g_xh_cursor = c;
+}
+int frontend_crosshair_color(void) { return g_xh_color; }
+int frontend_crosshair_size(void) { return g_xh_size; }
+void frontend_set_crosshair(int color, int size) {
+    g_xh_color = color >= 0 && color < FRONTEND_CROSSHAIR_COLORS ? color : 0;
+    g_xh_size = size >= 0 && size < FRONTEND_CROSSHAIR_SIZES ? size : 1;
+    crosshair_apply();
+}
 extern uint16_t g_gun[4];
 static void gun_inputs(double dt, int pad_active) {
     int ww, wh, mx, my;
@@ -417,6 +464,20 @@ static void gun_inputs(double dt, int pad_active) {
     if (g_touch_out.gun_on) { mx = (int)g_touch_out.gun_x; my = (int)g_touch_out.gun_y; fire = 1; }
     if (g_touch_out.reload) off = fire = 1;
 #endif
+    /* a reload is a new pull of the trigger off the screen: with the trigger already held (the
+     * left button, firing) the right one only moved the sight off and the game, seeing no new
+     * pull, kept firing (issue #35). So a reload starts with the trigger released for 50 ms if it
+     * was held, and lasts at least 100 ms, so the game's polls (once a frame) see both */
+    static double reload_t = -1;            /* seconds since the reload began; < 0: none */
+    static int was_off, was_fire, reload_gap;
+    if (off && !was_off) { reload_t = 0; reload_gap = was_fire; }
+    was_off = off;
+    if (reload_t >= 0) {
+        if (reload_t < 0.1) { off = 1; fire = !(reload_gap && reload_t < 0.05); }
+        reload_t += dt;
+        if (reload_t >= 0.1 && !off) reload_t = -1;
+    }
+    was_fire = fire;
     double u = (mx - gx0) / gw, v = (my - gy0) / ph;
     if (off || u < 0 || u >= 1 || v < 0 || v >= 1) g_gun[0] = g_gun[1] = 0;
     else { g_gun[0] = (uint16_t)(0x0e0 + u * 0x430); g_gun[1] = (uint16_t)(0x020 + v * 0x18f); }
@@ -855,7 +916,7 @@ int frontend_run(int scale, int scale_explicit) {
     if (!win) { rt_log("SDL_CreateWindow failed: %s\n", SDL_GetError()); SDL_Quit(); return -1; }
     SDL_SetWindowMinimumSize(win, 320, 240);
     g_win = win;
-    if (GAME_LIGHTGUN) SDL_SetCursor(SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_CROSSHAIR));   /* the gun's sight */
+    crosshair_apply();                  /* the gun's sight */
     int window_dirty = 0;              /* moved or resized: saved 0.5 s after the last change */
     Uint32 window_changed = 0;
     if (getenv("RT_RESTARTED")) {       /* enhanced mode, after a restart: macOS does not reactivate */

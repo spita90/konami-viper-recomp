@@ -66,6 +66,24 @@
     }
   ],
   "hints": {
+    "game": {
+      "local_indirect": {
+        "0xbb0c8": {
+          "note": "the ending's state machine: bctr at 0xbb184 through the table at *(r2+0x950) + 0x790 (found), and at 0xbb158 into the same table at the fixed index 9 (0xbb344, after the last stage: a dispatch miss closed the game, issue #35)",
+          "targets": [
+            "0xbb188", "0xbb1ac", "0xbb248", "0xbb27c", "0xbb2a0", "0xbb2bc", "0xbb2f0",
+            "0xbb308", "0xbb344", "0xbb39c", "0xbb414", "0xbb5cc", "0xbb5d4"
+          ]
+        },
+        "0xc6b28": {
+          "note": "bctr at 0xc6e64 through the table at *(r2+0xa50) + 0x448, index 0-8 (found), and at 0xc6d2c into the same table with the same index, after a wait",
+          "targets": [
+            "0xc6e68", "0xc6e78", "0xc6eb8", "0xc6ee4", "0xc6ef4", "0xc6f04", "0xc6f30",
+            "0xc6f3c", "0xc6f4c"
+          ]
+        }
+      }
+    },
     "gl": {
       "local_indirect": {
         "0x211c8": {

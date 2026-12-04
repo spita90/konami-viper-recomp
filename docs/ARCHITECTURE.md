@@ -333,7 +333,16 @@ OPTIONS, START GAME and MAIN MENU from the pause; the touch controls are not tri
   frustum (the camera record copied at `0x3F77C`), which the widening does not touch, so it hits
   what is drawn there. Checked headless at 16:9: a shot in the left margin spends a bullet, one
   off the picture reloads. Left button = trigger,
-  right button = a shot off the screen (a reload). The driving bindings keep working: the
+  right button = a shot off the screen (a reload). A reload is a new pull off the screen: with
+  the left button held (firing) the right one only moved the sight off, the trigger stayed down
+  and the game kept firing (issue #35). It now starts with the trigger released for 50 ms when
+  it was held, and lasts at least 100 ms, so the game's polls (once a frame) see the release and
+  the pull. The sight (`crosshair_apply`): the system's crosshair pointer, or, with CONTROLS →
+  CROSSHAIR (enhanced, desktop; `crosshair`, `crosshair_size` in the settings), one drawn into
+  an ARGB surface (25, 37 or 53 pixels: a ring, a cross broken in the middle, a dot, each in the
+  colour with a 1-pixel black edge) and made an `SDL_CreateColorCursor`, hot spot at the centre.
+  Made only when the option changes; the system draws the pointer (issue #35: the system's was
+  hard to see in the night stage). The driving bindings keep working: the
   accelerator's (↑/W, R2, A) is the trigger, the brake's (↓/S, L2, X) the reload, the steering's
   (←/→, A/D, D-pad) the ESCAPE buttons. A gamepad's left stick moves the mouse pointer (full tilt
   crosses the game in 0.6 s, with the STICK RESPONSE curve), so both share one sight. In the
@@ -341,6 +350,15 @@ OPTIONS, START GAME and MAIN MENU from the pause; the touch controls are not tri
   trigger, one off it (the bars at the sides) reloads, ESCAPE left and right are at the bottom
   corners, START and pause (classic: COIN) at the top; the mouse SDL makes from the touches is
   ignored.
+- **The ending's jumps** (`hints.game.local_indirect`, both versions, the same addresses): after
+  the last stage the game closed with a dispatch miss at `0xBB344` (issue #35). The ending's
+  state machine `0xBB0C8` jumps through the table at `*(r2+0x950) + 0x790` from `0xBB184`, which
+  the recompiler finds, and from `0xBB158` into the same table at a fixed index (9, `0xBB344`),
+  which it did not: that `bctr` went to the dispatcher, where `0xBB344` is no function. The hint
+  lists the table's 13 targets, so both jumps are a `switch`. `0xC6B28` had the same shape (the
+  table at `*(r2+0xA50) + 0x448`, index 0-8, found at `0xC6E64`, not at `0xC6D2C`, the same
+  index after a wait) and has the same hint. Found by listing the functions with both a resolved
+  `bctr` and a bare one in the generated code; none other in the game module.
 - **Serial gun board, not needed:** `0x39280` picks the gun by the region in the NVRAM header (a
   table of nine `G?B41` codes at `0xC9E94`): the `GN` versions (JAC, AAC, JRC, XAC) use an external
   gun board on UART channel 1 when DIP SW:3 is off (19200 8N1, interrupt-driven, packets `0x80`

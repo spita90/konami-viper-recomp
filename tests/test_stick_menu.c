@@ -4,6 +4,9 @@
 static int stick_response=2;
 int frontend_stick_response(void) { return stick_response; }
 void frontend_set_stick_response(int v) { stick_response = v>=0 && v<=2 ? v : 2; }
+int frontend_crosshair_color(void) { return 0; }
+int frontend_crosshair_size(void) { return 1; }
+void frontend_set_crosshair(int c, int s) { (void)c; (void)s; }
 int frontend_rumble_multiplier(void) { return 100; }
 void frontend_set_rumble_multiplier(int v) { (void)v; }
 uint8_t *g_ram;

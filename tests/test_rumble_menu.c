@@ -7,6 +7,9 @@ int frontend_rumble_multiplier(void) {return multiplier;}
 void frontend_set_rumble_multiplier(int v) {multiplier=v<0?0:v>400?400:v;}
 int frontend_stick_response(void) { return 2; }
 void frontend_set_stick_response(int v) { (void)v; }
+int frontend_crosshair_color(void) { return 0; }
+int frontend_crosshair_size(void) { return 1; }
+void frontend_set_crosshair(int c, int s) { (void)c; (void)s; }
 void voodoo_set_scale(int n) {(void)n;}
 void voodoo_set_filtering(int n) {(void)n;}
 void voodoo_set_wide(int n) {(void)n;}

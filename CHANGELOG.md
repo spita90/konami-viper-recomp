@@ -7,6 +7,21 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+### Added
+
+- Jurassic Park III (enhanced mode): CONTROLS → CROSSHAIR and CROSSHAIR SIZE, a crosshair in one
+  of six colours with a black edge, in three sizes, instead of the system's pointer (issue #35:
+  it was hard to see in the night stage). SYSTEM keeps the pointer as it was.
+
+### Fixed
+
+- Jurassic Park III (both versions): the game closed after the last stage, at the ending
+  (`dispatch_miss.txt` with `000bb344`, issue #35). Two jumps through a table of the game's
+  code, one in the ending, were not recognized as such; the profile now lists their targets.
+- Jurassic Park III, mouse: a right click to reload while the left button was held (firing)
+  kept the weapon firing instead of reloading (issue #35). A reload now releases the trigger
+  briefly first and lasts long enough for the game to see it.
+
 ## [0.24.2] - 2026-12-04
 
 ### Changed

@@ -375,6 +375,10 @@ The environment variables for debugging are described in
 - Enhanced mode: LANGUAGE (English or Japanese: HOW TO PLAY, the subtitles and the HUD),
   widescreen (the guns cover the whole wider picture), frames in between (60 and 120 FPS). The
   attract mode's menu is at the upper left.
+- OPTIONS → CONTROLS (and the pause menu's CONTROLS) has CROSSHAIR: the system's pointer
+  (SYSTEM, the default) or a crosshair in white, red, green, yellow, cyan or magenta with a black
+  edge, and then CROSSHAIR SIZE (small, medium, large). Saved as `crosshair` and
+  `crosshair_size` in the settings file.
 - No link play (the cabinets were not linked), so the main menu has no MULTIPLAYER.
 - The other versions are not supported yet.
 
