@@ -1117,7 +1117,8 @@ static int mmio_logging_ea(uint32_t ea) {
     if (ea < g_mmio_lo || ea > g_mmio_hi || rt_now() < g_mmio_from) return 0;
     return g_mmio_log > 0 ? (g_mmio_log--, 1) : 0;
 }
-#define mmio_logging() mmio_logging_ea(ea)
+/* off (the usual case): one test at each access, without the call */
+#define mmio_logging() (g_mmio_log != 0 && mmio_logging_ea(ea))
 static uint32_t hw_read_(uint32_t ea, int size);
 static void hw_write_(uint32_t ea, int size, uint32_t v);
 uint32_t hw_read(uint32_t ea, int size) {

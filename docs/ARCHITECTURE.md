@@ -1300,6 +1300,30 @@ the game's scene with every object moved to where it is at that moment, between 
 - **Cost** (M4 Pro, `RT_INTERP_LOG=1`): ~1.6 ms of host time on the guest thread per frame in
   between (the gl library's work and the recording), so 2.5 ms per game frame at 60 fps, 4.5 at
   120, 5.4 at 144, 8.7 at 240; the GPU draws the scene once per frame in between.
+  - **Where it goes** (issue #31: a Steam Deck at 60 FPS showed 6–10 frames a second twice, the
+    guest thread spending 400–500 ms a second on frames in between in a race; the swaps were on
+    every vsync and `RT_GL_FINISH` changed nothing). A Voodoo has no geometry engine: the
+    transforms are the gl library's, on the CPU, so a frame in between is CPU work up to the
+    recorded list. Profiled on an M4 Pro (`sample`, headless with `RT_GPU_CAPTURE` past the end,
+    `RT_INTERP=60`): in a TD2 race 2.3 ms a frame in between, of which the gl library ~17%, the
+    device's FIFO, triangle setup and recording ~58%, the bus ~8%, the RAM copy ~6%. Three
+    things in that were waste, and are gone (the captured lists and the frames byte for byte
+    the same in TD2, GTI Club 2, Code One Dispatch, Jurassic Park III and Xtrial, classic too):
+    - the fog table (~23% in TD2, GTI Club 2 and Jurassic Park III; Code One Dispatch has none):
+      `gpu_triangle` built the 256 words at every fogged triangle, hashed them and compared
+      them with the row found. The row is now kept with a copy of the 64 + 64 bytes it was made
+      from, and reused while they compare equal and the row was not reused since (`lut_row::gen`);
+    - `gpu_resolve` from each textured triangle (~10% in TD2): with any target dirty, and the one
+      being drawn always is, it went through all the targets twice. A TMU now skips it when the
+      last one over the same range found nothing and `resolve_gen` has not moved: it moves when
+      the target drawn changes (the others' state only changes then), when a resolve copies one,
+      and at `gpu_forget` (the shadow slot). One that found something runs again the next time,
+      as before (in a frame in between each finds the latest target left);
+    - the MMIO log check (~5%): a call reading the clock at every MMIO access with the log off;
+      now one test of `g_mmio_log` first.
+    Measured, `RT_INTERP_LOG=1`, two runs each: TD2 race 2.27 → 1.54 ms (−32%), GTI Club 2
+    attract 1.68 → 1.16 (−31%), Jurassic Park III 0.96 → 0.69 (−28%), Code One Dispatch 0.73 →
+    0.69 (−6%). The real frames go through the same code.
 - **Not yet:** Thrill Drive 2 (its gl module is at other addresses, and its off-screen targets
   would need shadows too).
 - **Effects built from the picture** (Xtrial's soft focus, TD2's motion blur) in a frame in

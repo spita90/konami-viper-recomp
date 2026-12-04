@@ -182,12 +182,17 @@ struct voodoo_1_device::gpu_state
 		u32 gen = 0, format = ~0u, checked_gen = 0;
 		u32 lo = 0, hi = 0;                 // VRAM byte range it reads
 		u32 words[vgpu::TX_WORDS];
+		u64 resolved_gen = 0;               // gpu_resolve of [lo, hi) found nothing at resolve_gen
 	} tmu[2];
 	// 256-entry lookup tables on the GPU (texel lookups, fog table, CLUT), shared by all lists
-	struct lut_row { u64 hash = 0; u32 data[256]; bool used = false; };
+	struct lut_row { u64 hash = 0; u32 data[256]; bool used = false; u32 gen = 0; };   // gen: bumped when reused
 	std::vector<lut_row> luts = std::vector<lut_row>(vgpu::LUT_ROWS);
 	std::unordered_map<u64, u32> lut_by_hash;
 	u32 lut_next = 0;
+	// the fog table's row, while the table is the same and the row still holds it (gpu_triangle
+	// asks for it at every fogged triangle: built, hashed and compared, a quarter of the time)
+	u8 fog_blend[64], fog_delta[64];
+	u32 fog_row = ~0u, fog_row_gen = 0;
 	bool warned_depth_source = false, warned_lfb = false;
 	// frames in between: drawing into shadow targets (offset | SHADOW | slot << 24)
 	bool shadow = false;
@@ -201,6 +206,10 @@ struct voodoo_1_device::gpu_state
 	struct target_info { u32 rowpixels = 0; s32 x0 = 0, y0 = 0, x1 = 0, y1 = 0; bool dirty = false, unsnapped = false; u64 seq = 0; };
 	std::unordered_map<u32, target_info> targets;
 	u32 targets_dirty = 0;
+	// bumped whenever what gpu_resolve looks at can have changed: the targets other than the one
+	// being drawn (resolved, or the current one changed), the shadow slot; the textures skip
+	// a resolve that found nothing at the same value
+	u64 resolve_gen = 1;
 	u64 draw_seq = 0;                       // target_info::seq: when a target was last drawn
 	size_t last_copy = ~size_t(0);          // cmds index of the last CMD_COPY (to merge row blits)
 	// widescreen motion blur, as blur_quad: the textures the blits filled from a render target
@@ -386,6 +395,7 @@ u32 voodoo_1_device::gpu_lut(u32 const *data)
 	u32 const row = g.lut_next;
 	g.lut_next = (g.lut_next + 1) % vgpu::LUT_ROWS;
 	auto &r = g.luts[row];
+	r.gen++;
 	if (r.used)
 	{
 		auto old = g.lut_by_hash.find(r.hash);
@@ -431,6 +441,7 @@ void voodoo_1_device::gpu_forget()
 {
 	auto &g = *m_gpu;
 	g.color = ~0u;
+	g.resolve_gen++;
 	g.have_state = false;
 	for (auto &t : g.tmu)
 		t = gpu_state::tmu_cache();
@@ -494,6 +505,7 @@ void voodoo_1_device::gpu_handover()
 		}
 	}
 	g.color = g.aux = ~0u;
+	g.resolve_gen++;
 	g.rowpixels = 0;
 	g.last_copy = ~size_t(0);
 	g.scale = g.margin = g.dispw = -1;
@@ -553,6 +565,7 @@ void voodoo_1_device::gpu_target(u16 const *dest, u16 const *depth)
 	g.targets[color].rowpixels = rowpixels;
 	if (color != g.color || aux != g.aux || rowpixels != g.rowpixels)
 	{
+		g.resolve_gen++;
 		g.color = color;
 		g.aux = aux;
 		g.rowpixels = rowpixels;
@@ -717,6 +730,7 @@ void voodoo_1_device::gpu_resolve(u32 lo, u32 hi)
 		gpu_copy(w);
 		t.dirty = false;
 		g.targets_dirty--;
+		g.resolve_gen++;
 	}
 }
 
@@ -923,6 +937,7 @@ void voodoo_1_device::gpu_texture(int which, rasterizer_texture const &tex, u32 
 		c.gen = tex.gen();
 		c.format = format;
 		c.checked_gen = 0;
+		c.resolved_gen = 0;
 		tex.gpu_export(c.words);
 		bool const direct = (format >= 10 && format <= 12) || tex.lookup() == nullptr;   // decoded by the shader
 		c.words[vgpu::TX_LUT] = direct ? 0 : gpu_lut(reinterpret_cast<u32 const *>(tex.lookup()));
@@ -954,7 +969,12 @@ void voodoo_1_device::gpu_texture(int which, rasterizer_texture const &tex, u32 
 			gpu_upload(c.lo, c.hi);
 		c.checked_gen = g.dirty_gen;
 	}
-	gpu_resolve(c.lo, std::min(c.hi, m_fbmask + 1));
+	if (c.resolved_gen != g.resolve_gen)
+	{
+		u64 const gen = g.resolve_gen;
+		gpu_resolve(c.lo, std::min(c.hi, m_fbmask + 1));
+		c.resolved_gen = g.resolve_gen == gen ? gen : 0;    // found something: once more next time
+	}
 	memcpy(words, c.words, sizeof(c.words));
 }
 
@@ -1057,10 +1077,18 @@ s32 voodoo_1_device::gpu_triangle(poly_data &poly, voodoo_renderer::vertex_t con
 	reg_fog_mode const fogmode = poly.raster.fogmode();
 	if (fogmode.enable_fog() && !fogmode.fog_constant() && fogmode.fog_zalpha() == 0)
 	{
-		u32 table[256] = {};
-		for (int i = 0; i < 64; i++)
-			table[i] = m_renderer->fogblend()[i] | (u32(m_renderer->fogdelta()[i]) << 8);
-		st[vgpu::S_FOG] = gpu_lut(table) | (u32(m_renderer->fogdelta_mask()) << 16);
+		u8 const *blend = m_renderer->fogblend(), *delta = m_renderer->fogdelta();
+		if (g.fog_row == ~0u || g.luts[g.fog_row].gen != g.fog_row_gen || memcmp(g.fog_blend, blend, 64) || memcmp(g.fog_delta, delta, 64))
+		{
+			u32 table[256] = {};
+			for (int i = 0; i < 64; i++)
+				table[i] = blend[i] | (u32(delta[i]) << 8);
+			g.fog_row = gpu_lut(table);
+			g.fog_row_gen = g.luts[g.fog_row].gen;
+			memcpy(g.fog_blend, blend, 64);
+			memcpy(g.fog_delta, delta, 64);
+		}
+		st[vgpu::S_FOG] = g.fog_row | (u32(m_renderer->fogdelta_mask()) << 16);
 	}
 
 	// the triangle: vertex A, the iterators' start values and gradients
@@ -1245,6 +1273,7 @@ void voodoo_1_device::gpu_frame(rectangle const &vis, u32 const *clut)
 		}
 	}
 	g.color = g.aux = ~0u;
+	g.resolve_gen++;
 	g.rowpixels = 0;
 	g.last_copy = ~size_t(0);
 	g.scale = g.margin = g.dispw = -1;

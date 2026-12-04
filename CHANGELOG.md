@@ -7,6 +7,15 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+### Changed
+
+- With the GPU renderer, the frames in between cost about 30% less CPU time in Thrill Drive 2,
+  GTI Club 2 and Jurassic Park III (6% in Code One Dispatch), and the game's own frames less too:
+  on a Steam Deck at FRAME RATE 60 the game fell behind in races, and showed some frames twice
+  (issue #31). The fog table is no longer rebuilt and compared at every fogged triangle, a
+  texture no longer looks for render targets to copy when none has changed, and an MMIO access
+  no longer calls the (disabled) log check. Pictures identical.
+
 ## [0.24.1] - 2026-12-02
 
 ### Fixed
