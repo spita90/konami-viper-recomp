@@ -7,6 +7,8 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+## [0.24.7] - 2026-12-09
+
 ### Fixed
 
 - Voodoo: trilinear mipmaps split between the two texture units blended the wrong way round
@@ -1042,7 +1044,8 @@ their builds set.
   (ver EBB) is playable at 30 fps with sound, and steering and pedals are calibrated
   automatically.
 
-[Unreleased]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.6...HEAD
+[Unreleased]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.7...HEAD
+[0.24.7]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.6...v0.24.7
 [0.24.6]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.5...v0.24.6
 [0.24.5]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.4...v0.24.5
 [0.24.4]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.3...v0.24.4
