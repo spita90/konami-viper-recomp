@@ -7,6 +7,8 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+## [0.24.5] - 2026-12-09
+
 ### Changed
 
 - Frames in between (FRAME RATE 60 or 120) are about 30% lighter on the CPU again (issue #31:
@@ -1006,7 +1008,8 @@ their builds set.
   (ver EBB) is playable at 30 fps with sound, and steering and pedals are calibrated
   automatically.
 
-[Unreleased]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.4...HEAD
+[Unreleased]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.5...HEAD
+[0.24.5]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.4...v0.24.5
 [0.24.4]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.3...v0.24.4
 [0.24.3]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.2...v0.24.3
 [0.24.2]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.1...v0.24.2
