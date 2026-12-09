@@ -23,7 +23,18 @@
 #include <math.h>
 #include <stdatomic.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#undef near                                 /* old macros: interp.c names arrays near[] */
+#undef far
+#else
+#include <signal.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 
 int voodoo_gpu_active(void);
 void voodoo_sandbox(int on);
@@ -630,16 +641,115 @@ static void check_ram(void) {
 static _Atomic uint64_t g_vsync, g_period;
 void interp_set_display(uint64_t vsync, uint64_t period) { g_vsync = vsync; g_period = period; }
 
+/* The RAM's guard: instead of the copy (16 MB a game frame: 16% of a frame in between's time in
+ * a TD2 race), the sandbox runs on the RAM itself, write-protected. The first write to a page
+ * faults; the handler keeps the page as it was and lets the write through. Afterwards those pages
+ * (about 20 of 4 KB in a TD2 race: the lists, the gl state, the stack) are put back. Only the
+ * guest thread writes the RAM (the frontend files requests, the guest thread carries them out),
+ * and the sandbox runs outside the emulated time, so every fault in it is the sandbox's own.
+ * Where the protection cannot be had (allocation not aligned, mprotect refused), or with
+ * RT_INTERP_COPY=1 (a debugger stops at every fault), the copy as before. */
+static uint8_t *g_saved;                    /* the written pages as they were, at their offsets */
+static uint32_t *g_wpages, g_nwpages;       /* their offsets */
+static size_t g_page;
+static volatile int g_guard_on;
+static int g_guard = -1;                    /* -1 not tried, 0 the copy, 1 the guard */
+
+static int guard_page(const void *addr) {   /* the fault's: kept and opened, 1; not ours, 0 */
+    const uint8_t *a = addr;
+    if (!g_guard_on || a < g_ram || a >= g_ram + RAM_SIZE) return 0;
+    size_t off = (size_t)(a - g_ram) & ~(g_page - 1);
+    memcpy(g_saved + off, g_ram + off, g_page);
+    g_wpages[g_nwpages++] = (uint32_t)off;
+#ifdef _WIN32
+    DWORD old;
+    return VirtualProtect(g_ram + off, g_page, PAGE_READWRITE, &old) != 0;
+#else
+    return mprotect(g_ram + off, g_page, PROT_READ | PROT_WRITE) == 0;
+#endif
+}
+
+#ifdef _WIN32
+static LONG CALLBACK guard_fault(EXCEPTION_POINTERS *e) {
+    const EXCEPTION_RECORD *r = e->ExceptionRecord;
+    if (r->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && r->NumberParameters >= 2 && r->ExceptionInformation[0] == 1 &&
+        guard_page((const void *)r->ExceptionInformation[1]))
+        return EXCEPTION_CONTINUE_EXECUTION;
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+static int guard_protect(int ro) {
+    DWORD old;
+    return VirtualProtect(g_ram, RAM_SIZE, ro ? PAGE_READONLY : PAGE_READWRITE, &old) != 0;
+}
+#else
+static struct sigaction g_old_segv, g_old_bus;
+static void guard_fault(int sig, siginfo_t *si, void *uc) {
+    if (guard_page(si->si_addr)) return;
+    const struct sigaction *old = sig == SIGBUS ? &g_old_bus : &g_old_segv;   /* not ours: as before */
+    if ((old->sa_flags & SA_SIGINFO) && old->sa_sigaction) old->sa_sigaction(sig, si, uc);
+    else if (!(old->sa_flags & SA_SIGINFO) && old->sa_handler != SIG_DFL && old->sa_handler != SIG_IGN) old->sa_handler(sig);
+    else signal(sig, SIG_DFL);              /* the access faults again, unhandled */
+}
+static int guard_protect(int ro) {
+    return mprotect(g_ram, RAM_SIZE, ro ? PROT_READ : PROT_READ | PROT_WRITE) == 0;
+}
+#endif
+
+static int guard_init(void) {
+    if (getenv("RT_INTERP_COPY")) return 0;
+#ifdef _WIN32
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    g_page = si.dwPageSize;
+#else
+    g_page = (size_t)sysconf(_SC_PAGESIZE);
+#endif
+    if (!g_page || (g_page & (g_page - 1)) || RAM_SIZE % g_page || ((uintptr_t)g_ram & (g_page - 1))) return 0;
+    g_saved = malloc(RAM_SIZE);             /* only the pages written are ever touched */
+    g_wpages = malloc(RAM_SIZE / g_page * sizeof *g_wpages);
+    if (!g_saved || !g_wpages) return 0;
+#ifdef _WIN32
+    if (!AddVectoredExceptionHandler(1, guard_fault)) return 0;
+#else
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_sigaction = guard_fault;
+    sa.sa_flags = SA_SIGINFO | SA_NODEFER;
+    sigemptyset(&sa.sa_mask);
+    if (sigaction(SIGSEGV, &sa, &g_old_segv) || sigaction(SIGBUS, &sa, &g_old_bus)) return 0;
+#endif
+    return 1;
+}
+
+static int guard_begin(void) {
+    if (g_guard < 0) {
+        g_guard = guard_init();
+        if (g_log) rt_log("interp: RAM %s\n", g_guard ? "guarded (pages written put back)" : "copied");
+    }
+    if (!g_guard) return 0;
+    g_nwpages = 0;
+    g_guard_on = 1;
+    if (guard_protect(1)) return 1;
+    g_guard_on = 0;
+    g_guard = 0;                            /* refused: the copy from now on */
+    return 0;
+}
+
+static void guard_end(void) {
+    g_guard_on = 0;
+    if (!guard_protect(0)) rt_fatal("interp: the RAM cannot be made writable again");
+    for (uint32_t i = 0; i < g_nwpages; i++) memcpy(g_ram + g_wpages[i], g_saved + g_wpages[i], g_page);
+}
+
 /* Draw the frames in between of frame f: for each n, f's lists with the matrices at t[n] (1: as
- * they are), shown from emulated time when[n]. Outside the emulated time, on a copy of the RAM:
- * whatever the gl library writes (its state, the lists, the display lists it patches, its stack)
- * stays in the copy; the accessors read g_ram at every access, so pointing it at the copy costs
- * nothing elsewhere. The copy serves all of them: the library runs them as it runs frames. */
+ * they are), shown from emulated time when[n]. Outside the emulated time, on the RAM guarded (or
+ * a copy of it): whatever the gl library writes (its state, the lists, the display lists it
+ * patches, its stack) is put back afterwards. The guarded RAM serves all of them: the library
+ * runs them as it runs frames. */
 static void run_frames(PPCContext *c, Frame *p, Frame *f, const float *t, const uint64_t *when, int n) {
     double t0 = now_us();
     static uint8_t *copy, *vram0, *fifo;
     static size_t cap_fifo;
-    if (!copy && !(copy = malloc(RAM_SIZE))) rt_fatal("interp: out of memory");
     if (g_check) {
         if (!g_full) g_full = malloc(RAM_SIZE);
         memcpy(g_full, g_ram, RAM_SIZE);
@@ -648,7 +758,6 @@ static void run_frames(PPCContext *c, Frame *p, Frame *f, const float *t, const 
         if (!vram0) vram0 = malloc(vs);
         memcpy(vram0, v, vs);
     }
-    memcpy(copy, g_ram, RAM_SIZE);
     /* the command FIFO in VRAM: the lists run again from where the library writes next, over
      * packets of this frame the Voodoo may not have run yet; put back afterwards */
     uint32_t vsize = 0, flo = LD32(GL_FIFO_BASE) - BAR1, fhi = LD32(GL_FIFO_END) + 8 - BAR1;
@@ -659,7 +768,12 @@ static void run_frames(PPCContext *c, Frame *p, Frame *f, const float *t, const 
         memcpy(fifo, vram + flo, fhi - flo);
     }
     uint8_t *ram = g_ram;
-    g_ram = copy;
+    int guarded = guard_begin();
+    if (!guarded) {
+        if (!copy && !(copy = malloc(RAM_SIZE))) rt_fatal("interp: out of memory");
+        memcpy(copy, g_ram, RAM_SIZE);
+        g_ram = copy;
+    }
 
     RtSandbox sv;
     rt_sandbox_enter(c, &sv);
@@ -691,7 +805,8 @@ static void run_frames(PPCContext *c, Frame *p, Frame *f, const float *t, const 
     voodoo_sandbox(0);
     g_in_sandbox = 0;
     rt_sandbox_leave(c, &sv);
-    g_ram = ram;
+    if (guarded) guard_end();
+    else g_ram = ram;
     if (keep_fifo) memcpy(vram + flo, fifo, fhi - flo);
 
     if (g_check) {

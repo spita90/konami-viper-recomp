@@ -1284,9 +1284,9 @@ the game's scene with every object moved to where it is at that moment, between 
   to (the one holding most of it); `SDL_WINDOWEVENT_DISPLAY_CHANGED` starts the measure again.
 - **Drawing them** (`run_frames`), outside the emulated time: `rt_sandbox_enter` grows the slice
   and the budget by the same amount, so `rt_now()` stands still and no checkpoint comes (no
-  interrupt, no device event); the guest runs on a copy of the RAM, one per swap for all the frames
-  (`g_ram` points at it, the accessors read it at every access), so whatever the gl library writes
-  stays there. For each frame the device goes back to the state of the first flush with its
+  interrupt, no device event); the guest runs on the RAM write-protected, one guard per swap for
+  all the frames (the RAM's guard, below: the pages the gl library writes are put back afterwards;
+  where it cannot be had, a copy that `g_ram` points at instead). For each frame the device goes back to the state of the first flush with its
   command FIFO empty where the library writes next (`command_fifo::restart`), then each flush runs
   from its own gl state, except the FIFO words `0x2350`–`0x2363`, which carry on. The device is
   never busy in the sandbox (`m_sandbox_eager`): every packet runs as it arrives (with the time
@@ -1360,6 +1360,50 @@ the game's scene with every object moved to where it is at that moment, between 
     Measured, `RT_INTERP_LOG=1`, two runs each: TD2 race 2.27 → 1.54 ms (−32%), GTI Club 2
     attract 1.68 → 1.16 (−31%), Jurassic Park III 0.96 → 0.69 (−28%), Code One Dispatch 0.73 →
     0.69 (−6%). The real frames go through the same code.
+  - **The RAM's guard** (after 0.24.4; the Deck then showed ~310 ms a second on frames in
+    between in a race, ~3 frames a second twice): the 16 MB copy of the RAM at every game frame
+    was the biggest single item, 16% of a frame in between in a TD2 race (`sample`, `RT_GPU_BENCH`,
+    `RT_INTERP=60`). A sandbox writes ~20 pages of 4 KB of it (the lists ~11, the gl state, the
+    stack; measured over a TD2 attract). Now `run_frames` write-protects the RAM (`mprotect`,
+    `VirtualProtect`); the first write to a page faults, the handler (`SIGSEGV`/`SIGBUS` with
+    `SA_SIGINFO`, a vectored handler on Windows) keeps the page as it was in `g_saved` (16 MB
+    allocated, only the pages written are touched), opens it and lets the write through;
+    afterwards the RAM is writable again and those pages are put back. Every fault in the RAM
+    while the guard is on is the sandbox's: only the guest thread writes the RAM (the frontend
+    files requests that the guest thread carries out) and nothing else runs in it meanwhile; a
+    fault elsewhere goes to the handler there was before, or faults again unhandled. `g_ram` is
+    allocated page-aligned for it (`mmap`, `VirtualAlloc`, zeroed like the `calloc` before).
+    `RT_INTERP_COPY=1`, or no aligned RAM, or `mprotect` refused: the copy as before (a debugger
+    stops at every fault: lldb's `EXC_BAD_ACCESS`). On the M4 Pro the copy's 16% becomes ~8%
+    (`mprotect` of the 16 MB twice a game frame, the faults: a Mach exception turned into a
+    signal is slow, and the copy is fast with this memory), 4–12% less per frame in between in
+    TD2's attract (noisy, against `RT_INTERP_COPY=1` in the same binary); the Deck copies 16 MB
+    slower and takes a fault faster. `RT_INTERP_CHECK=1`: the RAM and the VRAM the same after
+    each sandbox. Against 0.24.4, the GPU captures (`RT_GPU_CAPTURE`, 40 frames) and the pictures
+    `gpu_replay` draws from them, game frames and frames in between, byte for byte the same in
+    TD2, GTI Club 2, Code One Dispatch and Jurassic Park III (the spinosaurus scene, with the
+    shadows); Xtrial has no frames in between, and its headless runs differ from one to the next
+    with the same binary (a counter at `0x1094`).
+  - **The command FIFO, word by word** (then ~30% of a frame in between in TD2): the gl library
+    writes each word through BAR1, and each paid the whole way. Now, all equivalent:
+    `rt_mmio_w32` takes an aligned 32-bit write to BAR1 straight to `voodoo_lfb_write` (with the
+    MMIO log off; what `hw_write` did there, a byte swap); `write_lfb` calls `prepare_for_write`
+    only when it has something to do (`write_needs_prepare`: a stall, an operation pending);
+    `gpu_mark` checks the page's bit inline (`m_gpu_dirty`) and calls `gpu_mark_pages` only for
+    a page not yet written since its upload; `command_fifo::write` keeps what the last try found
+    the packet at the head needs (`m_need`, valid while the head's index and word are the same),
+    so a word that cannot complete it does not try again (most words are in the middle of a
+    packet); `viper_voodoo` is `final`, so the bridge calls the device directly.
+  - **The textures' lookup tables**: a texture switch asked `gpu_lut` for the row of its lookup
+    (a palette, an NCC table, a format's fixed table), hashing its 1 KB and looking it up each
+    time. `gpu_lut_texture` keeps the last 8 (pointer, row, the row's generation) and takes the
+    row back while the pointer, the row's generation and the 1 KB (`memcmp`) are the same: the
+    row `gpu_lut` would give (barring a 64-bit hash collision).
+  - Measured (M4 Pro, TD2 attract, `RT_INTERP_LOG=1`, two runs each): 0.24.4 781 µs a frame in
+    between, the guard 666, the FIFO 600, the lookups 556 (−29% in all; the guard's share is
+    larger on the Deck). The captures and the pictures replayed, game frames and frames in
+    between, byte for byte as 0.24.4's in TD2, GTI Club 2, Code One Dispatch and Jurassic Park III
+    (the raptors at 44 s).
 - **Not yet:** Thrill Drive 2 (its gl module is at other addresses, and its off-screen targets
   would need shadows too).
 - **Effects built from the picture** (Xtrial's soft focus, TD2's motion blur) in a frame in

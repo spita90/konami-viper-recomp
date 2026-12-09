@@ -521,7 +521,18 @@ public:
 	bool gpu_soft_too() const { return gpu_shadow() && !m_sandbox_eager; }
 	void gpu_enable(bool on);
 	bool gpu_active() const { return m_gpu != nullptr; }
-	void gpu_mark(u32 addr, u32 bytes) { if (m_gpu != nullptr) gpu_mark_pages(addr, bytes); }   // the CPU wrote VRAM
+	// the CPU wrote VRAM: a page already written since its upload needs nothing more (most of
+	// them: the command FIFO's words), so only another one calls gpu_mark_pages
+	static constexpr u32 GPU_PAGE_SHIFT = 12;   // vgpu::PAGE_SHIFT
+	void gpu_mark(u32 addr, u32 bytes)
+	{
+		if (m_gpu == nullptr)
+			return;
+		u32 const p = (addr & m_fbmask) >> GPU_PAGE_SHIFT;
+		if (p == (((addr + bytes - 1) & m_fbmask) >> GPU_PAGE_SHIFT) && BIT(m_gpu_dirty[p >> 6], p & 63))
+			return;
+		gpu_mark_pages(addr, bytes);
+	}
 	void gpu_mark_all();
 	void gpu_frame(rectangle const &vis, u32 const *clut);      // at every vblank, recording
 	// frames in between (enhanced mode, GPU renderer): on, the device's state is kept and what
@@ -579,6 +590,8 @@ protected:
 	// read/write and FIFO helpers
 	void prepare_for_read();
 	bool prepare_for_write();
+	// recomp: whether prepare_for_write has anything to do (a stall to log, an operation to flush)
+	bool write_needs_prepare() const { return m_stall_state != NOT_STALLED || operation_pending(); }
 	void recompute_fbmem_fifo();
 	void add_to_fifo(u32 offset, u32 data, u32 mem_mask);
 	void flush_fifos(attotime current_time);
@@ -736,6 +749,7 @@ protected:
 	u64 gpu_frame_id() const;
 	// recomp: GPU renderer
 	gpu_state *m_gpu = nullptr;
+	u64 const *m_gpu_dirty = nullptr;            // m_gpu's page bitmap (gpu_mark)
 	std::vector<u8> m_sandbox_state;
 	bool m_sandbox_eager = false;
 	std::vector<std::vector<u8>> m_kept;
@@ -744,6 +758,7 @@ protected:
 	void gpu_mark_pages(u32 addr, u32 bytes);
 	void gpu_upload(u32 lo, u32 hi);
 	u32 gpu_lut(u32 const *data);
+	u32 gpu_lut_texture(u32 const *data);
 	void gpu_scale();
 	void gpu_target(u16 const *dest, u16 const *depth);
 	u32 gpu_state_index(u32 const *words);

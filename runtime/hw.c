@@ -1208,7 +1208,15 @@ static void hw_write_(uint32_t ea, int size, uint32_t v) {
     unmapped("bus", ea, size, v, 1);
 }
 
-void rt_mmio_w32(uint32_t ea, uint32_t v) { hw_write(ea, 4, v); }
+/* the Voodoo's BAR1, 32 bits aligned (the command FIFO, word by word): what hw_write does there,
+ * without its way through the other ranges; with the MMIO log on (or not yet read), hw_write */
+void rt_mmio_w32(uint32_t ea, uint32_t v) {
+    if (ea - 0x84000000u < 0x02000000u && !(ea & 3) && !g_mmio_log) {
+        voodoo_lfb_write(ea - 0x84000000u, bswap32(v), 0xffffffffu);
+        return;
+    }
+    hw_write(ea, 4, v);
+}
 void rt_mmio_w16(uint32_t ea, uint32_t v) { hw_write(ea, 2, v); }
 void rt_mmio_w8(uint32_t ea, uint32_t v) { hw_write(ea, 1, v); }
 uint32_t rt_mmio_r32(uint32_t ea) { return hw_read(ea, 4); }

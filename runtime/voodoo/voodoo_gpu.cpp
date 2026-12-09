@@ -193,6 +193,12 @@ struct voodoo_1_device::gpu_state
 	// asks for it at every fogged triangle: built, hashed and compared, a quarter of the time)
 	u8 fog_blend[64], fog_delta[64];
 	u32 fog_row = ~0u, fog_row_gen = 0;
+	// the rows of the last textures' lookups (a palette, an NCC table, a format's fixed one): a
+	// texture switch asked gpu_lut for the row, hashing the 1 KB every time; now the row is taken
+	// back while its pointer and contents are the same and the row was not reused since
+	struct lut_cached { u32 const *data = nullptr; u32 row = 0, gen = 0; };
+	lut_cached lut_cache[8];
+	u32 lut_cache_next = 0;
 	bool warned_depth_source = false, warned_lfb = false;
 	// frames in between: drawing into shadow targets (offset | SHADOW | slot << 24)
 	bool shadow = false;
@@ -294,12 +300,14 @@ void voodoo_1_device::gpu_enable(bool on)
 		m_gpu = new gpu_state;
 		m_gpu->npages = (m_fbmask + 1) >> vgpu::PAGE_SHIFT;
 		m_gpu->dirty.assign((m_gpu->npages + 63) / 64, ~u64(0));   // all of the VRAM once
+		m_gpu_dirty = m_gpu->dirty.data();
 		rt_log("voodoo: GPU renderer on\n");
 	}
 	else
 	{
 		delete m_gpu;
 		m_gpu = nullptr;
+		m_gpu_dirty = nullptr;
 		rt_log("voodoo: GPU renderer off, back to the software rasterizer\n");
 	}
 	s_active = on;
@@ -309,6 +317,8 @@ void voodoo_1_device::gpu_enable(bool on)
 //-------------------------------------------------
 //  VRAM pages written by the CPU
 //-------------------------------------------------
+
+static_assert(voodoo_1_device::GPU_PAGE_SHIFT == vgpu::PAGE_SHIFT);
 
 void voodoo_1_device::gpu_mark_pages(u32 addr, u32 bytes)
 {
@@ -385,6 +395,17 @@ void voodoo_1_device::gpu_upload(u32 lo, u32 hi)
 //-------------------------------------------------
 
 // the GPU row holding these 256 words, uploading them if no row has them
+u32 voodoo_1_device::gpu_lut_texture(u32 const *data)
+{
+	auto &g = *m_gpu;
+	for (auto const &e : g.lut_cache)
+		if (e.data == data && g.luts[e.row].gen == e.gen && !memcmp(g.luts[e.row].data, data, 1024))
+			return e.row;
+	u32 const row = gpu_lut(data);
+	g.lut_cache[g.lut_cache_next++ % std::size(g.lut_cache)] = { data, row, g.luts[row].gen };
+	return row;
+}
+
 u32 voodoo_1_device::gpu_lut(u32 const *data)
 {
 	auto &g = *m_gpu;
@@ -940,7 +961,7 @@ void voodoo_1_device::gpu_texture(int which, rasterizer_texture const &tex, u32 
 		c.resolved_gen = 0;
 		tex.gpu_export(c.words);
 		bool const direct = (format >= 10 && format <= 12) || tex.lookup() == nullptr;   // decoded by the shader
-		c.words[vgpu::TX_LUT] = direct ? 0 : gpu_lut(reinterpret_cast<u32 const *>(tex.lookup()));
+		c.words[vgpu::TX_LUT] = direct ? 0 : gpu_lut_texture(reinterpret_cast<u32 const *>(tex.lookup()));
 
 		// the VRAM bytes the LODs it can use span
 		u32 const masks = c.words[vgpu::TX_MASKS];

@@ -16,6 +16,9 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <limits.h>
+#ifndef _WIN32
+#include <sys/mman.h>
+#endif
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
@@ -536,7 +539,14 @@ int main(int argc, char **argv) {
     if (!cf) { snprintf(cfbuf, sizeof cfbuf, "%s/cf.img", work); cf = cfbuf; }
     snprintf(kbuf, sizeof kbuf, "%s/kernel.bin", work);
 
-    g_ram = (uint8_t *)calloc(1, RAM_SIZE);
+    /* page-aligned and zeroed: frames in between write-protect it (interp.c, the RAM's guard) */
+#ifdef _WIN32
+    g_ram = (uint8_t *)VirtualAlloc(NULL, RAM_SIZE, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+#else
+    g_ram = (uint8_t *)mmap(NULL, RAM_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (g_ram == (uint8_t *)MAP_FAILED) g_ram = NULL;
+#endif
+    if (!g_ram) { fprintf(stderr, "cannot allocate the guest RAM\n"); return 1; }
     FILE *f = fopen(kbuf, "rb");
     if (!f) { fprintf(stderr, "cannot open %s (run 'make extract GAME=" GAME_ID "' first)\n", kbuf); return 1; }
     size_t n = fread(g_ram, 1, RAM_SIZE, f);

@@ -116,7 +116,7 @@ osd_ticks_t osd_ticks_per_second() { return 1000000000; }
 // ------------------------------------------------------------------ device
 namespace {
 
-class viper_voodoo : public voodoo_3_device
+class viper_voodoo final : public voodoo_3_device
 {
 public:
 	explicit viper_voodoo(u32 clock) : voodoo_3_device(machine_config(), "voodoo", nullptr, clock) {}

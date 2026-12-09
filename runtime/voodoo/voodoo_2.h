@@ -118,6 +118,9 @@ private:
 	u32 m_address_max;             // maximum address
 	u32 m_depth;                   // current depth
 	u32 m_holes;                   // number of holes
+	// recomp: the words the packet at the head needs, from the last try that found too few; valid
+	// while the head is the same (index and word), so a word that cannot complete it runs nothing
+	u32 m_need = 0, m_need_index = 0, m_need_word = 0;
 
 	static packet_handler s_packet_handler[8];
 };

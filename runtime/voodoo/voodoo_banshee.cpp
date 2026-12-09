@@ -352,7 +352,10 @@ u32 voodoo_banshee_device::read_lfb(offs_t offset, u32 mem_mask)
 
 void voodoo_banshee_device::write_lfb(offs_t offset, u32 data, u32 mem_mask)
 {
-	prepare_for_write();
+	// recomp: only when it has something to do (a stall to log, an operation to flush): the
+	// command FIFO's words come this way one by one
+	if (write_needs_prepare())
+		prepare_for_write();
 
 	// above LFB base goes the traditional route
 	if (offset >= m_lfb_base)

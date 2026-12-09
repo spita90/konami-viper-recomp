@@ -91,7 +91,12 @@ u32 command_fifo::execute_if_ready()
 		// see if we have enough for the current command
 		u32 const needed_depth = words_needed(peek_next());
 		if (m_depth < needed_depth)
+		{
+			m_need = needed_depth;
+			m_need_index = m_read_index;
+			m_need_word = peek_next();
 			return 0;
+		}
 
 		// read the next command and handle it based on the low 3 bits
 		u32 command = read_next();
@@ -160,6 +165,12 @@ void command_fifo::write(offs_t addr, u32 data)
 			m_address_max = addr;
 		}
 	}
+
+	// recomp: the packet at the head still lacks words (the last try said how many): nothing can
+	// run, execute_if_ready would return at once (TD2: most words of a frame are in the middle of
+	// a packet)
+	if (m_depth < m_need && m_read_index == m_need_index && peek_next() == m_need_word)
+		return;
 
 	// execute if we can
 	if (!m_device.operation_pending())

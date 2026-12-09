@@ -7,6 +7,14 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+### Changed
+
+- Frames in between (FRAME RATE 60 or 120) are about 30% lighter on the CPU again (issue #31:
+  the Steam Deck). The game's memory is no longer copied whole (16 MB) at every game frame: only
+  the few pages the frames in between write are saved and put back. The graphics commands go to
+  the emulated graphics chip by a shorter way, and the textures' colour tables are looked up
+  faster. Nothing changes in the picture. The real frames go through the same code.
+
 ## [0.24.4] - 2026-12-09
 
 ### Fixed
