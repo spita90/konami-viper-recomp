@@ -148,7 +148,8 @@
     ],
     "hooks": {
       "game": {
-        "0xb9760": "attract"
+        "0xb9760": "attract",
+        "0x84fb4": "start_stage"
       },
       "gl": {
         "0x217bc": "projection",
@@ -161,7 +162,12 @@
         "0x2a3ec": "interp_swap"
       }
     },
-    "hooks_note": "game: attract = the free-play branch of the credit display (0xb96b8; the string block at TOC+0x4c, FREE PLAY at +0x1bc drawn at 0x100,0x174), drawn in the attract mode only (in a game the corner says PRESS START BUTTON TO PLAY, another routine). gl: Thrill Drive 2's library, matched by the code around each of its hooks (the same addresses except 0x2a928 and 0x2ab68, TD2 0x2a888 and 0x2aac8). Frames in between: TD2's interp_flush / interp_swap, matched at 0x20714 and 0x2a3ec",
+    "start_stage": {
+      "note": "debugging, RT_START_AREA / RT_START_STAGE: the game's area and stage (halfwords from 0) in its state *(TOC+0xcc) = 0x34f270 at +0x14 and +0x18; 3 areas of 3 stages (0x3f9ac: the stage table 0xda698 + area*0x798 + stage*0x144). The hook start_stage is just after 0x84f80 has set them to 0 (0x84ff0) for a new game; the attract's demo sets its own afterwards (0x84f24)",
+      "area": "0x34f284",
+      "stage": "0x34f288"
+    },
+    "hooks_note": "game: start_stage, see start_stage. attract = the free-play branch of the credit display (0xb96b8; the string block at TOC+0x4c, FREE PLAY at +0x1bc drawn at 0x100,0x174), drawn in the attract mode only (in a game the corner says PRESS START BUTTON TO PLAY, another routine). gl: Thrill Drive 2's library, matched by the code around each of its hooks (the same addresses except 0x2a928 and 0x2ab68, TD2 0x2a888 and 0x2aac8). Frames in between: TD2's interp_flush / interp_swap, matched at 0x20714 and 0x2a3ec",
     "font": {
       "note": "the stencil font of the attract and the HUD (PRESS 1P/2P START BUTTON, FREE PLAY, NOW LOADING), A8, VRAM 0x78100: ASCII from space on a 16x32 grid, 16 per row; lowercase below (from y=128, after the CONTINUE PLAY logo), not used. Found with RT_VOODOO_TEXLOG and RT_VOODOO_VRAMDUMP",
       "file": "_unk/e164f356.bin",

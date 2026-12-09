@@ -477,6 +477,7 @@ void voodoo_1_device::gpu_sandbox_load(int state, int slot)
 	if (g.sandbox_runs++)
 		gpu_sandbox_drain();                // the previous one, to the end (not the guest's own packets)
 	restore(m_kept[state]);
+	m_drawn = false;                        // the frame's lists from their start (set_skip_shot_flash)
 	g.shadow_slot = u32(slot) & 31;
 	g.run_ntargets = 0;
 	gpu_forget();
@@ -539,6 +540,7 @@ void voodoo_1_device::gpu_sandbox(bool on)
 	if (on)
 	{
 		snapshot(m_sandbox_state);
+		m_drawn_kept = m_drawn;
 		m_sandbox_eager = true;
 		g.shadow = true;
 		g.sandbox_runs = 0;
@@ -548,6 +550,7 @@ void voodoo_1_device::gpu_sandbox(bool on)
 	try { gpu_sandbox_drain(); } catch (emu_shim::fault const &) {}   // dropped by the restore
 	m_sandbox_eager = false;
 	restore(m_sandbox_state);               // registers, FIFOs, renderer; the TMUs recompute
+	m_drawn = m_drawn_kept;
 	if (getenv("RT_INTERP_CHECK"))
 	{
 		std::vector<u8> now;

@@ -242,6 +242,30 @@ inline s32 ATTR_FORCE_INLINE compute_lodbase(s64 dsdx, s64 dsdy, s64 dtdx, s64 d
 }
 
 
+//-------------------------------------------------
+//  footprint_lod - recomp: the LOD of a perspective
+//  textured pixel from its texel footprint
+//-------------------------------------------------
+
+// s = S'/W' (S' = S/W and W' = 1/W iterated, both .32), so ds/dx = (dS'/dx - s dW'/dx) / W', and
+// the same for t and down the screen; the LOD is log2 of the longer footprint (MAME's own metric).
+// MAME's compute_lodbase - log2(W') drops the s dW'/dx term: with texture coordinates far from
+// the texture's origin (a texture repeated across a large surface) the two terms nearly cancel
+// and the LOD came out levels too coarse (Jurassic Park III's cage netting and walkways; 86Box
+// found the same in Unreal and fixed it the same way, 86Box/86Box#7966)
+inline s32 ATTR_FORCE_INLINE footprint_lod(double s, double t, double w, double dsdx, double dsdy, double dtdx, double dtdy, double dwdx, double dwdy)
+{
+	if (UNEXPECTED(w == 0))
+		return 8 << 8;
+	double const rw = 1.0 / w;
+	s *= rw;
+	t *= rw;
+	double const sx = (dsdx - s * dwdx) * rw, tx = (dtdx - t * dwdx) * rw;
+	double const sy = (dsdy - s * dwdy) * rw, ty = (dtdy - t * dwdy) * rw;
+	return fast_log2(std::max(sx * sx + tx * tx, sy * sy + ty * ty)) / 2;
+}
+
+
 
 //**************************************************************************
 //  RASTERIZER PARAMS
@@ -961,9 +985,7 @@ inline rgbaint_t ATTR_FORCE_INLINE rasterizer_texture::fetch_texel(reg_texture_m
 		s = s32(iters * recip);
 		t = s32(itert * recip);
 
-		// compute the log2 of the non-reciprocal W value; negating it gives
-		// the log2 of the reciprocal, so we subtract instead of add it
-		lod -= fast_log2(iterw, 32);
+		// recomp: the LOD comes from the pixel's footprint (footprint_lod), computed by the caller
 	}
 	else
 	{
@@ -1185,12 +1207,16 @@ inline rgbaint_t ATTR_FORCE_INLINE rasterizer_texture::combine_texture(reg_textu
 			break;
 	}
 
-	// reverse the RGB blend
-	if (!texmode.tc_reverse_blend())
+	// reverse the RGB blend; recomp: trilinear (textureMode bit 30, a mipmap split between the
+	// TMUs by LOD parity) reverses both blends where the integer LOD is odd, so the blend always
+	// goes from the finer LOD to the coarser one (Jurassic Park III's cage netting: its lines
+	// fade at the coarser LOD and fell below the alpha test)
+	u32 const trilinear_odd = texmode.trilinear() & BIT(lod, 8);
+	if (!texmode.tc_reverse_blend() != trilinear_odd)
 		blend_factor.xor_imm_rgba(0, 0xff, 0xff, 0xff);
 
 	// reverse the alpha blend
-	if (!texmode.tca_reverse_blend())
+	if (!texmode.tca_reverse_blend() != trilinear_odd)
 		blend_factor.xor_imm_rgba(0xff, 0, 0, 0);
 
 	blend_factor.add_imm(1);
@@ -2389,7 +2415,8 @@ void voodoo_renderer::rasterizer(s32 y, const voodoo_renderer::extent_t &extent,
 			rgbaint_t texel(0);
 			if (GenericFlags & rasterizer_params::GENERIC_TEX1)
 			{
-				s32 lod1 = lodbase1;
+				s32 lod1 = texmode1.enable_perspective() ? footprint_lod(iters1, itert1, iterw1, double(poly.ds1dx), double(poly.ds1dy),
+					double(poly.dt1dx), double(poly.dt1dy), double(poly.dw1dx), double(poly.dw1dy)) : lodbase1;
 				rgbaint_t texel_t1 = poly.tex1->fetch_texel(texmode1, dither, x, iters1, itert1, iterw1, lod1, m_bilinear_mask);
 				if (GenericFlags & rasterizer_params::GENERIC_TEX1_IDENTITY)
 					texel = texel_t1;
@@ -2404,7 +2431,8 @@ void voodoo_renderer::rasterizer(s32 y, const voodoo_renderer::extent_t &extent,
 				// we should send the configuration byte
 				if (!texmode0.seq_8_downld())
 				{
-					s32 lod0 = lodbase0;
+					s32 lod0 = texmode0.enable_perspective() ? footprint_lod(iters0, itert0, iterw0, double(poly.ds0dx), double(poly.ds0dy),
+						double(poly.dt0dx), double(poly.dt0dy), double(poly.dw0dx), double(poly.dw0dy)) : lodbase0;
 					rgbaint_t texel_t0 = poly.tex0->fetch_texel(texmode0, dither, x, iters0, itert0, iterw0, lod0, m_bilinear_mask);
 					if (GenericFlags & rasterizer_params::GENERIC_TEX0_IDENTITY)
 						texel = texel_t0;

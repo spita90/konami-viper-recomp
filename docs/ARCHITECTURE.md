@@ -282,6 +282,14 @@ OPTIONS, START GAME and MAIN MENU from the pause; the touch controls are not tri
   IN4 bit 6 (P1) and bit 7 (P2); MAME has the ESCAPE buttons on IN5 bits 6 (right) and 7 (left).
   Each pull flashes the screen for one frame (the optical gun's flash). In TEST MODE 1P START moves
   up, 2P START (IN3 bit 5) down, the trigger executes.
+- **The shot's flash:** after the frame's triangles the game fast-fills the whole picture with the
+  RGB write on, in the colour of its clears (`0xbfbfff` in area 1); its own clear at the start of
+  a frame writes the depth only. With SHOT FLASH off (enhanced, `voodoo_set_shot_flash`) the
+  device skips a fast fill of the whole picture with the RGB write on once a triangle has been
+  drawn since the last swap (`m_drawn`; the frames in between keep and restore it, and start
+  each run from false). No colour is matched, as the clears' colour may change with the stage.
+  Checked headless (GPU capture, 1X): the flash frame shows the scene instead, every other frame
+  and the game's state stay the same, and with the flash on the frames are byte-identical.
 - **First run:** SCREEN CALIBRATE with both guns at the centre of the frontend's range (profile
   `calibration`, 40 s, the same for both versions): TEST, 2P START to GUN CHECK, the trigger, TEST =
   CALIBRATION, the P1 then the P2 trigger (SHOT THE SCREEN CENTER), NOW SAVING, 1P START held with
@@ -374,6 +382,14 @@ OPTIONS, START GAME and MAIN MENU from the pause; the touch controls are not tri
   table at `*(r2+0xA50) + 0x448`, index 0-8, found at `0xC6E64`, not at `0xC6D2C`, the same
   index after a wait) and has the same hint. Found by listing the functions with both a resolved
   `bctr` and a bare one in the generated code; none other in the game module.
+- **Starting at another area** (debugging, both versions, both modes): `RT_START_AREA=n` (1-3)
+  and `RT_START_STAGE=m` (1-3, default 1) start each new game there. The game keeps its area and
+  stage as halfwords from 0 at `+0x14` and `+0x18` of its state `*(TOC+0xCC)` = `0x34F270`; 3
+  areas of 3 stages (`stage1`…`stage9`), whose record `0x3F9AC` finds at `0xDA698 + area*0x798 +
+  stage*0x144`. A new game sets both to 0 in `0x84F80` (through `0x84FF0`); the hook
+  `start_stage` (`0x84FB4`, just after) writes the ones asked for (profile `enhanced.start_stage`:
+  `area`, `stage`). The attract's demo also goes through `0x84F80` but then writes its own
+  (`0x84F24`, from a table of 5), so it is not affected. Area 3 is the pteranodons' (BIRD CAGE).
 - **Serial gun board, not needed:** `0x39280` picks the gun by the region in the NVRAM header (a
   table of nine `G?B41` codes at `0xC9E94`): the `GN` versions (JAC, AAC, JRC, XAC) use an external
   gun board on UART channel 1 when DIP SW:3 is off (19200 8N1, interrupt-driven, packets `0x80`
@@ -661,6 +677,38 @@ The modules use the PowerOpen/AIX ABI: function pointers are descriptors `{code,
     - Without the offset, those levels were read from unrelated VRAM. This is the "noise"
       texture corruption that MAME also shows, on walls, headlights, fog and lens flares. MAME's
       TODO in the same function noted that Viper "seems to expect relative offsets".
+  - **Fix: trilinear across the two TMUs** (`rasterizer_texture::combine_texture`, the
+    shader's `combine_texture`).
+    - A mipmap split by LOD parity (`tLOD` `lod_tsplit`, TMU0 the even levels, TMU1 the odd
+      ones) is blended by TMU0 with the LOD fraction (`tc_mselect`/`tca_mselect` 5). TMU0 takes
+      the even level at or above the LOD and TMU1 the odd one, so where the integer LOD is odd
+      TMU0 holds the coarser level and the fraction must go the other way. `textureMode` bit 30
+      (`trilinear`, "not implemented" in MAME) does that: with it set, both reverse-blend bits
+      are inverted where the integer LOD is odd.
+    - Without it, at LOD 1.3 the picture was 70% LOD 2 and 30% LOD 1 instead of the reverse.
+      Jurassic Park III's cage netting (area 3) is an ARGB4444 diamond net whose lines are
+      opaque at LOD 1 and nearly transparent at LOD 2: they fell below the alpha test and only
+      the knots were drawn, in both renderers (issue #35). Inferred from the game's data (the
+      textures and the drawing modes in a capture), and matching the Voodoo2 specification's
+      texture combine diagram (`LODB[0]`, `trilinear_enable` and `tc/tca_reverse_blend` feed
+      the reverse; "For trilinear: 0: odd TREX, 1: even TREX").
+  - **Fix: the LOD from the pixel's texel footprint** (`footprint_lod` in `voodoo_render.cpp`,
+    the shader's `footprint_lod`).
+    - A perspective-textured pixel samples s = S'/W' (S' = S/W, W' = 1/W, iterated), so
+      ds/dx = (dS'/dx − s·dW'/dx) / W', and the same for t and down the screen; the LOD is log2
+      of the longer footprint (MAME's metric). MAME took log2 of the triangle's |dS'/dx| and
+      subtracted log2(W') at the pixel, dropping the s·dW'/dx term. With texture coordinates
+      far from the texture's origin (a texture repeated across a large surface) the two terms
+      nearly cancel and the LOD came out levels too coarse.
+    - Jurassic Park III's cage (area 3): the net (a mipmapped ARGB4444 texture whose lines fade
+      with each level, drawn with an alpha test at 0x7F) was drawn at LOD 2.5–4.5 where the
+      footage shows it sharp, so it was gone at mid distance, and the walkway's grating was a
+      blur. Both are now as in the footage. Textures with a single level (`lodmin = lodmax`,
+      most of the Viper games' textures) are not affected.
+    - The same finding and fix as 86Box (86Box/86Box#7966, Unreal's floors up to 6 levels too
+      coarse). The 3dfx specifications do not give the hardware's equation ("the mipmap
+      equation"); this is the mathematically correct level, not a proven bit-exact match.
+    - Textures without perspective keep MAME's per-triangle LOD (their W' is constant).
   - Debug: `RT_VOODOO_TEXLOG=1` prints each new texture setup (format, LOD range, split and
     multibase flags, base registers).
   - The `emu.h` shim underneath provides:

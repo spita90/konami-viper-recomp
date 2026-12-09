@@ -233,6 +233,7 @@ static int s_sandbox;            /* frames in between: running a frame's command
 static unsigned s_sandbox_irqs;
 static int s_wide = 0;
 static unsigned s_black_fills[4], s_nblack_fills;
+static bool s_skip_shot_flash;
 void voodoo_init(void)
 {
 	emu_shim::g_log_enabled = getenv("RT_VOODOO_LOG") != nullptr;
@@ -246,6 +247,7 @@ void voodoo_init(void)
 	s_dev->set_wide_margin(s_wide);
 	for (unsigned i = 0; i < s_nblack_fills; i++)
 		s_dev->add_black_fill(s_black_fills[i]);
+	s_dev->set_skip_shot_flash(s_skip_shot_flash);
 	s_dev->set_status_cycles(getenv("RT_VOODOO_STATUS_CYCLES") ? u32(atoi(getenv("RT_VOODOO_STATUS_CYCLES"))) : 1000);
 	s_dev->vblank_callback().set([](int state) {
 		if (state) {
@@ -294,6 +296,13 @@ void voodoo_add_black_fill(unsigned rgb)
 {
 	if (s_nblack_fills < 4) s_black_fills[s_nblack_fills++] = rgb;
 	if (s_dev) s_dev->add_black_fill(rgb);
+}
+/* recomp: light-gun games, the shot's flash (enhanced option): off, the game's full-picture fill
+ * after the frame's triangles is not drawn */
+void voodoo_set_shot_flash(int on)
+{
+	s_skip_shot_flash = !on;
+	if (s_dev) s_dev->set_skip_shot_flash(s_skip_shot_flash);
 }
 /* recomp: frames in between (GPU renderer only): on/off around the commands of a frame run again */
 void voodoo_sandbox(int on)

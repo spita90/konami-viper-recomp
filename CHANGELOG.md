@@ -7,6 +7,25 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+### Fixed
+
+- Voodoo: trilinear mipmaps split between the two texture units blended the wrong way round
+  on odd mipmap levels, the coarser level weighing most. In Jurassic Park III the net of the
+  pteranodon cage (area 3) lost its lines and only its knots were drawn, in both renderers
+  (issue #35). Other textures drawn this way are a little sharper too.
+- Voodoo: mipmapped textures in perspective took a level too coarse, often by several levels,
+  where the texture repeats across a large surface: the level is now worked out from each
+  pixel's texel footprint (the same fix as 86Box's). In Jurassic Park III the cage's net was
+  gone at mid distance and the walkways' grating was a blur (issue #35); textures with a
+  single level, most of these games', are unchanged.
+
+### Added
+
+- Jurassic Park III, enhanced mode: OPTIONS → GAME → SHOT FLASH turns off the screen's flash at
+  each shot (issue #35: it hurt some players' eyes). The optical gun read the screen during that
+  flash; here the sight comes from the mouse or the stick, so shots hit the same without it. On
+  by default, as on the cabinet; saved as `shot_flash` in the settings file.
+
 ## [0.24.6] - 2026-12-09
 
 ### Fixed

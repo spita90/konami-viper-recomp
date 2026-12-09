@@ -38,7 +38,7 @@ static int g_attract, g_enh_log = -1;
 int enh_in_attract(void) { return g_attract; }
 
 /* port settings (<binary>_enhanced_settings.ini, see below); scale: 0 = AUTO, 1-6 = 1X-6X */
-static struct { int fullscreen, show_fps, scale, aspect, filtering, renderer, frame_rate, win[4]; } g_set = { 0, 0, 0, 0, 0, 0, 0, { 0 } };
+static struct { int fullscreen, show_fps, scale, aspect, filtering, renderer, frame_rate, shot_flash, win[4]; } g_set = { 0, 0, 0, 0, 0, 0, 0, 1, { 0 } };
 #ifdef VIPER_MOBILE
 #define DEFAULT_ASPECT 2                     /* a phone's screen: 16:9 until chosen otherwise */
 #endif
@@ -152,6 +152,7 @@ static void widen_slot(int s, double f) {    /* f: new factor / applied factor *
 }
 
 void voodoo_add_black_fill(unsigned rgb);
+void voodoo_set_shot_flash(int on);
 static const unsigned k_black_fills[] = GAME_ENH_WIDE_BLACK_FILLS;
 
 static void set_aspect(int a) {              /* the Voodoo margin follows from the next frame */
@@ -335,7 +336,7 @@ static void net_set_id_hook(PPCContext *c) {
 typedef struct { uint32_t addr; const char *name; } Hook;
 static const Hook k_hooks[] = GAME_ENH_HOOKS;
 enum { HOOK_NONE, HOOK_ATTRACT, HOOK_PROJECTION, HOOK_VIEWPORT, HOOK_NAME_INDEX, HOOK_NAME_CONFIRM, HOOK_WHEEL_SELECT, HOOK_NET_SET_ID,
-       HOOK_CAR_MARKER, HOOK_CAR_SELECT, HOOK_CAR_DRAW, HOOK_CAR_EFFECT };
+       HOOK_CAR_MARKER, HOOK_CAR_SELECT, HOOK_CAR_DRAW, HOOK_CAR_EFFECT, HOOK_START_STAGE };
 #define NHOOKS (sizeof k_hooks / sizeof k_hooks[0])
 
 /* the kind of the hook at pc, and for a wheel select its entry in k_wsel (*arg); the names are
@@ -345,7 +346,8 @@ static int hook_kind(uint32_t pc, int *arg) {
     static int resolved;
     if (!resolved) {
         static const char *const names[] = { "", "attract", "projection", "viewport", "name_index", "name_confirm",
-                                             "", "net_set_id", "car_marker", "car_select", "car_draw", "car_effect" };
+                                             "", "net_set_id", "car_marker", "car_select", "car_draw", "car_effect",
+                                             "start_stage" };
         for (size_t i = 0; k_hooks[i].name; i++) {
             for (int k = 1; k < (int)(sizeof names / sizeof names[0]); k++)
                 if (!strcmp(k_hooks[i].name, names[k])) kind[i] = (signed char)k;
@@ -360,6 +362,25 @@ static int hook_kind(uint32_t pc, int *arg) {
 }
 
 
+#ifndef GAME_ENH_START_AREA                 /* a game_config.h from before (make recomp) */
+#define GAME_ENH_START_AREA 0u
+#define GAME_ENH_START_STAGE 0u
+#endif
+/* debugging: RT_START_AREA=n (RT_START_STAGE=m, default 1) starts each new game there, both
+ * modes; the hook runs where the game has just set both to the first (profile start_stage) */
+static void start_stage_hook(void) {
+    static int area = -1, stage;
+    if (area < 0) {
+        const char *a = getenv("RT_START_AREA"), *s = getenv("RT_START_STAGE");
+        area = a ? atoi(a) : 0;
+        stage = s ? atoi(s) : 1;
+    }
+    if (area < 1 || !GAME_ENH_START_AREA) return;
+    ST16(GAME_ENH_START_AREA, (uint32_t)(area - 1));
+    ST16(GAME_ENH_START_STAGE, (uint32_t)(stage > 0 ? stage - 1 : 0));
+    rt_log("start: AREA %d STAGE %d (RT_START_AREA)\n", area, stage > 0 ? stage : 1);
+}
+
 void rt_hook(PPCContext *c, uint32_t pc) {
     if (interp_hook(c, pc)) return;          /* frames in between (interp.c) */
     int arg = 0;
@@ -373,6 +394,7 @@ void rt_hook(PPCContext *c, uint32_t pc) {
     case HOOK_CAR_DRAW: if (g_enhanced) modes_car_draw(c); break;
     case HOOK_CAR_EFFECT: if (g_enhanced) modes_car_effect(c); break;
     case HOOK_ATTRACT: g_attract_frame = g_frame ? g_frame : 1; break;
+    case HOOK_START_STAGE: start_stage_hook(); break;
     case HOOK_PROJECTION: {                  /* the current slot has just been written */
         uint32_t s = LD8(GAME_ENH_WIDE_PROJ_SLOT);
         if (!g_enhanced || s > 1) break;
@@ -600,6 +622,7 @@ static void settings_load(void) {
             else if (!strcmp(key, "stick_response")) frontend_set_stick_response(v);
             else if (!strcmp(key, "crosshair")) frontend_set_crosshair(v, frontend_crosshair_size());
             else if (!strcmp(key, "crosshair_size")) frontend_set_crosshair(frontend_crosshair_color(), v);
+            else if (!strcmp(key, "shot_flash")) g_set.shot_flash = v != 0;
             else if (!strcmp(key, "filtering")) g_set.filtering = v == 1;
             else if (!strcmp(key, "renderer")) g_set.renderer = v == 1;
             else if (!strcmp(key, "frame_rate"))
@@ -631,6 +654,9 @@ static void settings_save(void) {
             fprintf(f, "# the gun's sight: 0 = the system's pointer, 1-6 = white, red, green, yellow, cyan, magenta\n"
                        "crosshair = %d\n# 0-2 = small, medium, large\ncrosshair_size = %d\n",
                     frontend_crosshair_color(), frontend_crosshair_size());
+        if (GAME_LIGHTGUN)
+            fprintf(f, "# the screen's flash at each shot (the optical gun's): 1 = on, as the original, 0 = off\n"
+                       "shot_flash = %d\n", g_set.shot_flash);
         fprintf(f, "rumble_multiplier = %d\n", frontend_rumble_multiplier());
 #ifdef VIPER_MOBILE
         if (frontend_tilt_available()) fprintf(f, "# touch controls: 0 = the steering stick, 1 = tilt the device\nsteering = %d\n", frontend_steering_mode());
@@ -687,6 +713,7 @@ void enh_init(const char *work, const char *settings) {
     set_aspect(g_set.aspect);
     for (int i = 0; k_black_fills[i]; i++) voodoo_add_black_fill(k_black_fills[i]);
     voodoo_set_filtering(enh_filtering());
+    if (GAME_LIGHTGUN) voodoo_set_shot_flash(g_set.shot_flash);
     const char *file = GAME_ENH_FONT_FILE;
     if (!file) return;                      /* none, or one taken from the VRAM (font_from_vram) */
     char path[1024];
@@ -1003,7 +1030,7 @@ enum { T_START, T_OPTIONS, T_CREDITS, T_QUIT, T_GAME, T_SOUND, T_DISPLAY, T_BACK
        T_AUTO, T_NORMAL, T_INVERTED, T_RESET, T_BIND_PRESS, T_BIND_TURN, T_BIND_HINT, T_NO_DEVICES, T_NOT_MOVED,
        T_DONE, T_PEDAL_CAL, T_PEDALS_NOT_MOVED, T_PCAL_REST, T_PCAL_REST2, T_PCAL_PRESS,
        T_PCAL_PRESS2, T_PCAL_PRESS3, T_PCAL_TAKEN, T_PCAL_KEYS, T_PCAL_NO_AXIS, T_PCAL_NONE,
-       T_CROSSHAIR, T_CROSSHAIR_SIZE, T_COUNT };
+       T_CROSSHAIR, T_CROSSHAIR_SIZE, T_SHOT_FLASH, T_COUNT };
 static const char *const k_text[T_COUNT][2] = {
     { "START GAME", "INIZIA PARTITA" }, { "OPTIONS", "OPZIONI" }, { "CREDITS", "RICONOSCIMENTI" },
     { "QUIT", "ESCI" }, { "GAME", "GIOCO" }, { "SOUND", "AUDIO" }, { "DISPLAY", "SCHERMO" },
@@ -1066,7 +1093,7 @@ static const char *const k_text[T_COUNT][2] = {
     { "TAKEN", "PRESO" }, { "OK SAVES.  BACK CANCELS.", "OK SALVA.  INDIETRO ANNULLA." },
     { "NO AXIS BOUND", "NESSUN ASSE ASSEGNATO" },
     { "NO PEDAL HAS AN AXIS BOUND.", "NESSUN PEDALE HA UN ASSE." },
-    { "CROSSHAIR", "MIRINO" }, { "CROSSHAIR SIZE", "DIMENSIONE MIRINO" },
+    { "CROSSHAIR", "MIRINO" }, { "CROSSHAIR SIZE", "DIMENSIONE MIRINO" }, { "SHOT FLASH", "LAMPO DELLO SPARO" },
 };
 static const char *const k_stick_response_name[] = { "LINEAR", "SOFT", "EXTRA SOFT" };
 static const char *const k_crosshair_name[FRONTEND_CROSSHAIR_COLORS] = { "SYSTEM", "WHITE", "RED", "GREEN", "YELLOW", "CYAN", "MAGENTA" };
@@ -1230,6 +1257,14 @@ static void change_crosshair(int dir) {
                            frontend_crosshair_size());
     settings_save();
 }
+/* the screen's flash at each shot: the optical gun read the screen during it; here the sight comes
+ * from the mouse, so it can go (issue #35: it hurt some players' eyes) */
+static void change_shot_flash(void) {
+    g_set.shot_flash = !g_set.shot_flash;
+    voodoo_set_shot_flash(g_set.shot_flash);
+    settings_save();
+}
+
 static void change_crosshair_size(int dir) {
     frontend_set_crosshair(frontend_crosshair_color(),
                            (frontend_crosshair_size() + dir + FRONTEND_CROSSHAIR_SIZES) % FRONTEND_CROSSHAIR_SIZES);
@@ -1399,6 +1434,7 @@ static int page_rows(int page, int *rows) {
         rows[n++] = -2;
         return n;
     }
+    if (page == PAGE_GAME && GAME_LIGHTGUN) rows[n++] = -32;     /* the port's, before the game's */
     for (int i = 0; i < g_n_game_options; i++)
         if (k_game_options[i].page == page) rows[n++] = i;
     return n;
@@ -1408,6 +1444,7 @@ static void page_change(int row, int dir) {
     if (row == -9) { change_stick_response(dir); return; }
     if (row == -30) { change_crosshair(dir); return; }
     if (row == -31) { change_crosshair_size(dir); return; }
+    if (row == -32) { change_shot_flash(); return; }
     if (row == -5) { change_rumble(dir); return; }
     if (row == -20) { change_ffb(dir); return; }
     if (row == -21) { wheel_ffb_device_step(dir); return; }
@@ -2354,6 +2391,7 @@ static void draw_menu(uint32_t *fb, int w, int h) {
             else if (rows[i] == -9) { label = T(T_STICK_RESPONSE); value = k_stick_response_name[frontend_stick_response()]; }
             else if (rows[i] == -30) { label = T(T_CROSSHAIR); value = k_crosshair_name[frontend_crosshair_color()]; }
             else if (rows[i] == -31) { label = T(T_CROSSHAIR_SIZE); value = k_crosshair_size_name[frontend_crosshair_size()]; }
+            else if (rows[i] == -32) { label = T(T_SHOT_FLASH); value = T(g_set.shot_flash ? T_ON : T_OFF); }
             else if (rows[i] == -5) { label = T(T_RUMBLE); value = rumble_text(buf, sizeof buf); }
             else if (rows[i] == -20) { label = T(T_FFB); value = ffb_text(buf, sizeof buf); }
             else if (rows[i] == -21) { label = T(T_FFB_DEVICE); value = wheel_ffb_device_name() ? wheel_ffb_device_name() : T(T_AUTO); }

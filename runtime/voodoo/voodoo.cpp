@@ -2331,6 +2331,13 @@ u32 voodoo_1_device::reg_nop_w(u32 chipmask, u32 regnum, u32 data)
 
 u32 voodoo_1_device::reg_fastfill_w(u32 chipmask, u32 regnum, u32 data)
 {
+	// recomp: the shot's flash off (light-gun games, enhanced option): the whole picture filled in
+	// colour after the frame's triangles is the optical gun's flash (Jurassic Park III), not drawn;
+	// the frame's own clears come before its triangles
+	if (m_skip_shot_flash && m_drawn && m_reg.fbz_mode().rgb_buffer_mask() && m_reg.clip_left() == 0 &&
+		m_reg.clip_top() == 0 && m_reg.clip_right() >= m_display_w && m_reg.clip_bottom() >= screen().visible_area().height())
+		return 0;
+
 	auto &poly = m_renderer->alloc_poly();
 
 	// determine the draw buffer (Banshee and later are hard-coded to the back buffer)
@@ -2666,6 +2673,7 @@ extern "C" unsigned long long voodoo_swap_count(void) { return g_voodoo_swaps; }
 void voodoo_1_device::swap_buffers()
 {
 	g_voodoo_swaps++;
+	m_drawn = false;
 	if (m_hires_pending != m_hires_scale || m_wide_pending != m_wide)
 	{
 		// a new render scale or margin starts with the next frame; the old buffers are dropped
@@ -3576,6 +3584,7 @@ s32 voodoo_1_device::triangle()
 
 	// update stats
 	m_reg.add(voodoo_regs::reg_fbiTrianglesOut, 1);
+	m_drawn = true;
 	if (DEBUG_STATS)
 		m_stats.m_triangles++;
 

@@ -380,6 +380,10 @@ The environment variables for debugging are described in
   edge, and then CROSSHAIR SIZE (small, medium, large). Saved as `crosshair` and
   `crosshair_size` in the settings file. Classic mode has no menu: its sight is always the
   white crosshair, medium.
+- OPTIONS → GAME has SHOT FLASH: ON (the default) flashes the screen at each shot, as the
+  cabinet did for its optical guns; OFF leaves the picture as it is. The shots hit the same
+  either way (the sight comes from the mouse or the stick). Saved as `shot_flash`. Classic mode
+  keeps the flash.
 - No link play (the cabinets were not linked), so the main menu has no MULTIPLAYER.
 - The other versions are not supported yet.
 

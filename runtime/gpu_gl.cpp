@@ -372,6 +372,16 @@ int fast_log2(float v, int fracbits)
 	int e = int((b >> 23) & 255u) - 127 - fracbits;
 	return (e << 8) | k_log2[int((b >> 16) & 127u)];
 }
+// the LOD of a perspective-textured pixel from its texel footprint (voodoo_render.cpp footprint_lod):
+// s = S'/W', ds/dx = (dS'/dx - s dW'/dx) / W', the same for t and down the screen
+int footprint_lod(vec3 it, vec3 ddx, vec3 ddy)
+{
+	if (it.z == 0.0) return 8 << 8;
+	float rw = 1.0 / it.z;
+	vec2 st = it.xy * rw;
+	vec2 fx = (ddx.xy - st * ddx.z) * rw, fy = (ddy.xy - st * ddy.z) * rw;
+	return fast_log2(max(dot(fx, fx), dot(fy, fy)), 0) / 2;
+}
 ivec4 fetch_texel(int sb, uint tm, vec3 it, inout int lod, ivec2 p)
 {
 	int s, t;
@@ -380,7 +390,6 @@ ivec4 fetch_texel(int sb, uint tm, vec3 it, inout int lod, ivec2 p)
 		float recip = 256.0 / it.z;
 		s = int(it.x * recip);
 		t = int(it.y * recip);
-		lod -= fast_log2(it.z, 32);
 	}
 	else
 	{
@@ -452,8 +461,9 @@ ivec4 combine_texture(int sb, uint tm, ivec4 cl, ivec4 co, int lod)
 	else if (ms == 2u) f.a = co.a;
 	else if (ms == 4u) f.a = detail;
 	else if (ms == 5u) f.a = lod & 255;
-	if (!bit(tm, 17)) f.rgb ^= ivec3(255);
-	if (!bit(tm, 26)) f.a ^= 255;
+	bool trilinear_odd = bit(tm, 30) && (lod & 256) != 0;   // trilinear: reversed where the LOD is odd
+	if (!bit(tm, 17) != trilinear_odd) f.rgb ^= ivec3(255);
+	if (!bit(tm, 26) != trilinear_odd) f.a ^= 255;
 	f += 1;
 	ivec4 add = ivec4(0);
 	uint ad = bf(tm, 18, 2);
@@ -615,9 +625,9 @@ void main()
 #endif
 	if (tm1 != 0xffffffffu)
 	{
-		vec3 st = vec3(tf(T_TEX1), tf(T_TEX1 + 1), tf(T_TEX1 + 2)) + d.x * vec3(tf(T_TEX1 + 3), tf(T_TEX1 + 4), tf(T_TEX1 + 5))
-			+ d.y * vec3(tf(T_TEX1 + 6), tf(T_TEX1 + 7), tf(T_TEX1 + 8));
-		int lod = ti(T_LODBASE1) - lodscale;
+		vec3 ddx = vec3(tf(T_TEX1 + 3), tf(T_TEX1 + 4), tf(T_TEX1 + 5)), ddy = vec3(tf(T_TEX1 + 6), tf(T_TEX1 + 7), tf(T_TEX1 + 8));
+		vec3 st = vec3(tf(T_TEX1), tf(T_TEX1 + 1), tf(T_TEX1 + 2)) + d.x * ddx + d.y * ddy;
+		int lod = (bit(tm1, 0) ? footprint_lod(st, ddx, ddy) : ti(T_LODBASE1)) - lodscale;
 		ivec4 t1 = fetch_texel(S_TEX1, tm1, st, lod, p);
 		texel = (sw(S_GENERIC) & GENERIC_TEX1_IDENTITY) != 0u ? t1 : combine_texture(S_TEX1, tm1, t1, texel, lod);
 	}
@@ -627,9 +637,9 @@ void main()
 			texel = ivec4(0, int((sw(S_TMUCONFIG) >> 8) & 255u), int(sw(S_TMUCONFIG) & 255u), 0);
 		else
 		{
-			vec3 st = vec3(tf(T_TEX0), tf(T_TEX0 + 1), tf(T_TEX0 + 2)) + d.x * vec3(tf(T_TEX0 + 3), tf(T_TEX0 + 4), tf(T_TEX0 + 5))
-				+ d.y * vec3(tf(T_TEX0 + 6), tf(T_TEX0 + 7), tf(T_TEX0 + 8));
-			int lod = ti(T_LODBASE0) - lodscale;
+			vec3 ddx = vec3(tf(T_TEX0 + 3), tf(T_TEX0 + 4), tf(T_TEX0 + 5)), ddy = vec3(tf(T_TEX0 + 6), tf(T_TEX0 + 7), tf(T_TEX0 + 8));
+			vec3 st = vec3(tf(T_TEX0), tf(T_TEX0 + 1), tf(T_TEX0 + 2)) + d.x * ddx + d.y * ddy;
+			int lod = (bit(tm0, 0) ? footprint_lod(st, ddx, ddy) : ti(T_LODBASE0)) - lodscale;
 			ivec4 t0 = fetch_texel(S_TEX0, tm0, st, lod, p);
 			texel = (sw(S_GENERIC) & GENERIC_TEX0_IDENTITY) != 0u ? t0 : combine_texture(S_TEX0, tm0, t0, texel, lod);
 		}

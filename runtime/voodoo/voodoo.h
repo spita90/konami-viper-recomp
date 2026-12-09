@@ -500,6 +500,9 @@ public:
 	// recomp: widescreen, a full-picture fast fill of this colour (RGB) fills black (the game
 	// covers the 4:3 picture after it, so the colour only showed in the margins)
 	void add_black_fill(u32 rgb) { if (m_nblack_fills < 4) m_black_fills[m_nblack_fills++] = rgb & 0xffffff; }
+	// recomp: light-gun games, the shot's flash off (an enhanced option): a fast fill of the whole
+	// picture in colour after the frame's triangles is not drawn (Jurassic Park III's flash)
+	void set_skip_shot_flash(bool on) { m_skip_shot_flash = on; }
 	int render_scale() const { return m_hires_scale; }
 	int wide_margin() const { return m_wide; }
 	bool hires_frame(u32 const *&pix, int &w, int &h) const
@@ -717,6 +720,8 @@ protected:
 	int m_hires_scale = 1, m_hires_pending = 1;
 	int m_wide = 0, m_wide_pending = 0;                         // widescreen margin (native pixels)
 	u32 m_black_fills[4] = {}; int m_nblack_fills = 0;          // widescreen: fills drawn black (add_black_fill)
+	bool m_skip_shot_flash = false;                             // set_skip_shot_flash
+	bool m_drawn = false, m_drawn_kept = false;                 // a triangle since the last swap (outside the sandbox)
 	s32 m_display_w = 512;                                      // native width of the displayed picture
 	std::unordered_map<u32, std::vector<u16>> m_hires;
 	std::set<u32> m_hires_displayed;
