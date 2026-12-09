@@ -7,6 +7,8 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+## [0.24.6] - 2026-12-09
+
 ### Fixed
 
 - Jurassic Park III: a quick reload with the mouse (right click) was now and then taken as a shot,
@@ -1021,7 +1023,8 @@ their builds set.
   (ver EBB) is playable at 30 fps with sound, and steering and pedals are calibrated
   automatically.
 
-[Unreleased]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.5...HEAD
+[Unreleased]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.6...HEAD
+[0.24.6]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.5...v0.24.6
 [0.24.5]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.4...v0.24.5
 [0.24.4]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.3...v0.24.4
 [0.24.3]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.2...v0.24.3
