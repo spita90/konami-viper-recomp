@@ -7,6 +7,8 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+## [0.24.4] - 2026-12-09
+
 ### Fixed
 
 - Jurassic Park III (frames in between, FRAME RATE 60 or 120): the game closed after the
@@ -996,7 +998,8 @@ their builds set.
   (ver EBB) is playable at 30 fps with sound, and steering and pedals are calibrated
   automatically.
 
-[Unreleased]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.3...HEAD
+[Unreleased]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.4...HEAD
+[0.24.4]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.3...v0.24.4
 [0.24.3]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.2...v0.24.3
 [0.24.2]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.1...v0.24.2
 [0.24.1]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.0...v0.24.1
