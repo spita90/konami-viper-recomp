@@ -7,6 +7,19 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+### Fixed
+
+- Jurassic Park III: a quick reload with the mouse (right click) was now and then taken as a shot,
+  and shooting and reloading quickly could miss one or the other (issue #35). The game takes a
+  pull a frame late, with the sight where it is then: the sight now stays where it was for two of
+  the game's frames after each pull, and every pull and release lasts long enough to be seen.
+
+### Changed
+
+- Jurassic Park III, classic mode: the gun's sight is the white crosshair (medium) instead of the
+  system's black pointer, which was hard to see in the dark stages (issue #35). Classic mode has
+  no menu to change it; enhanced mode keeps CONTROLS → CROSSHAIR.
+
 ## [0.24.5] - 2026-12-09
 
 ### Changed

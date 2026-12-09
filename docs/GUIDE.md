@@ -378,7 +378,8 @@ The environment variables for debugging are described in
 - OPTIONS → CONTROLS (and the pause menu's CONTROLS) has CROSSHAIR: the system's pointer
   (SYSTEM, the default) or a crosshair in white, red, green, yellow, cyan or magenta with a black
   edge, and then CROSSHAIR SIZE (small, medium, large). Saved as `crosshair` and
-  `crosshair_size` in the settings file.
+  `crosshair_size` in the settings file. Classic mode has no menu: its sight is always the
+  white crosshair, medium.
 - No link play (the cabinets were not linked), so the main menu has no MULTIPLAYER.
 - The other versions are not supported yet.
 

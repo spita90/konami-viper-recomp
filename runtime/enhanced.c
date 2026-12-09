@@ -678,6 +678,9 @@ void enh_init(const char *work, const char *settings) {
     g_set.aspect = DEFAULT_ASPECT;
 #endif
     settings_load();                     /* also in classic mode: its own file, the window */
+    /* classic mode has no menu to choose the gun's sight: the white one, medium (issue #35: the
+     * system's black pointer was hard to see in the dark stages) */
+    if (!g_enhanced && GAME_LIGHTGUN) frontend_set_crosshair(1, 1);
     if (!g_enhanced) return;
     count_game_options();
     apply_scale();

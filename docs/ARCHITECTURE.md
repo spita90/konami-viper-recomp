@@ -335,14 +335,29 @@ OPTIONS, START GAME and MAIN MENU from the pause; the touch controls are not tri
   off the picture reloads. Left button = trigger,
   right button = a shot off the screen (a reload). A reload is a new pull off the screen: with
   the left button held (firing) the right one only moved the sight off, the trigger stayed down
-  and the game kept firing (issue #35). It now starts with the trigger released for 50 ms when
-  it was held, and lasts at least 100 ms, so the game's polls (once a frame) see the release and
-  the pull. The sight (`crosshair_apply`): the system's crosshair pointer, or, with CONTROLS →
+  and the game kept firing (issue #35). How the game takes a pull (`0x446f8`, once a game
+  frame, 30 a second): it reads the trigger's level (`0x82C`/`0x82E`) into `+0x14C`, moves it to
+  `+0x14B` the next frame and only then flags the pull (`+0x5C` bits 8/0x10), with the sight's
+  position read in that later frame (`0x42620` → `0x42918`): off the screen (0, or outside the
+  limits) gives bits 2/4, both together 0x20/0x40, a reload. So the sight must stay where it was
+  at the pull for two game frames. The first fix brought it back 50 ms after a reload's pull and
+  a quick right click, now and then, was a shot (issue #35, on 0.24.3). The trigger and sight the
+  game gets come from `gun_trigger` (`controller_math.h`): every pull and every release lasts at
+  least 50 ms (`GUN_TRIGGER_MIN`); after every pull the sight stays as it was, on or off the
+  screen, for 120 ms (`GUN_SIGHT_HOLD`); a new pull (a press, a reload) waits for a release that
+  long and for the sight to be where it wants it; back on the screen with the trigger still held
+  from a reload, a new pull there; a press with the right button held is a pull off the screen.
+  Checked headless on the game: three shots (7 → 5 bullets shown), then what a 10 ms right click
+  gives: the sight back after 50 ms, one bullet less (a shot); after 120 ms, the magazine full.
+  `tests/test_controller_math.c` plays the sequences (a click under a frame, a reload right
+  after a shot and the reverse, a reload while firing, fast alternations) against a model of the
+  game at every phase of its frame. The sight (`crosshair_apply`): the system's crosshair pointer, or, with CONTROLS →
   CROSSHAIR (enhanced, desktop; `crosshair`, `crosshair_size` in the settings), one drawn into
   an ARGB surface (25, 37 or 53 pixels: a ring, a cross broken in the middle, a dot, each in the
   colour with a 1-pixel black edge) and made an `SDL_CreateColorCursor`, hot spot at the centre.
   Made only when the option changes; the system draws the pointer (issue #35: the system's was
-  hard to see in the night stage). The driving bindings keep working: the
+  hard to see in the night stage). Classic mode has no menu to choose it: `enh_init` sets the
+  white one, medium (asked in issue #35 too; the picture is the game's, only the pointer changes). The driving bindings keep working: the
   accelerator's (↑/W, R2, A) is the trigger, the brake's (↓/S, L2, X) the reload, the steering's
   (←/→, A/D, D-pad) the ESCAPE buttons. A gamepad's left stick moves the mouse pointer (full tilt
   crosses the game in 0.6 s, with the STICK RESPONSE curve), so both share one sight. In the

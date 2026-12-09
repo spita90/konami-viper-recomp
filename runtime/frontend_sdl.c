@@ -459,25 +459,15 @@ static void gun_inputs(double dt, int pad_active) {
         reload = controller_trigger(SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT), g_trigger_deadzone);
     }
     int off = (buttons & SDL_BUTTON_RMASK) || ctl.brake || wheel_value(ACT_BRAKE) > 0.5 || reload > 0.5;
-    int fire = off || (buttons & SDL_BUTTON_LMASK) || ctl.gas || wheel_value(ACT_GAS) > 0.5 || trig > 0.5;
+    int fire = (buttons & SDL_BUTTON_LMASK) || ctl.gas || wheel_value(ACT_GAS) > 0.5 || trig > 0.5;
 #ifdef VIPER_MOBILE                     /* a finger on the game aims there and fires; off it, a reload */
     if (g_touch_out.gun_on) { mx = (int)g_touch_out.gun_x; my = (int)g_touch_out.gun_y; fire = 1; }
-    if (g_touch_out.reload) off = fire = 1;
+    if (g_touch_out.reload) off = 1;
 #endif
-    /* a reload is a new pull of the trigger off the screen: with the trigger already held (the
-     * left button, firing) the right one only moved the sight off and the game, seeing no new
-     * pull, kept firing (issue #35). So a reload starts with the trigger released for 50 ms if it
-     * was held, and lasts at least 100 ms, so the game's polls (once a frame) see both */
-    static double reload_t = -1;            /* seconds since the reload began; < 0: none */
-    static int was_off, was_fire, reload_gap;
-    if (off && !was_off) { reload_t = 0; reload_gap = was_fire; }
-    was_off = off;
-    if (reload_t >= 0) {
-        if (reload_t < 0.1) { off = 1; fire = !(reload_gap && reload_t < 0.05); }
-        reload_t += dt;
-        if (reload_t >= 0.1 && !off) reload_t = -1;
-    }
-    was_fire = fire;
+    /* the trigger the game gets: each pull and release long enough for its reads, a reload a new
+     * pull off the screen (gun_trigger, controller_math.h; issue #35) */
+    static GunTrigger gun = { .since = 1 };
+    gun_trigger(&gun, fire, off, dt, &fire, &off);
     double u = (mx - gx0) / gw, v = (my - gy0) / ph;
     if (off || u < 0 || u >= 1 || v < 0 || v >= 1) g_gun[0] = g_gun[1] = 0;
     else { g_gun[0] = (uint16_t)(0x0e0 + u * 0x430); g_gun[1] = (uint16_t)(0x020 + v * 0x18f); }
