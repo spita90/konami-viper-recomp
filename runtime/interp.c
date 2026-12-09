@@ -237,6 +237,16 @@ static double det3(const double *r) {
     return r[0] * (r[4] * r[8] - r[5] * r[7]) - r[1] * (r[3] * r[8] - r[5] * r[6]) + r[2] * (r[3] * r[7] - r[4] * r[6]);
 }
 
+/* a matrix that flattens (its determinant under 1/1000 of the product of its columns' lengths,
+ * which bounds it): Jurassic Park III's shadows, the model squashed onto the ground along the
+ * light. Not a rotation and a stretch: blended that way, two flattenings along slightly different
+ * directions (the camera moved) give one that is not flat, and the shadow stood up in spikes */
+static int flat(const double *m, double det) {
+    double c0 = m[0] * m[0] + m[3] * m[3] + m[6] * m[6], c1 = m[1] * m[1] + m[4] * m[4] + m[7] * m[7],
+           c2 = m[2] * m[2] + m[5] * m[5] + m[8] * m[8];
+    return det * det < 1e-6 * c0 * c1 * c2;
+}
+
 /* polar decomposition m = r p (r a rotation, p symmetric) of a matrix with a positive determinant:
  * Higham's iteration r <- (r + r^-T) / 2, a few steps from a matrix this close to a rotation */
 static int polar(const double *m, double *r, double *p) {
@@ -270,7 +280,7 @@ static void blend(const float *a, const float *b, float t, float *out) {
         for (int j = 0; j < 3; j++) { ma[3 * i + j] = a[3 + 3 * j + i]; mb[3 * i + j] = b[3 + 3 * j + i]; }
     double da = det3(ma), db = det3(mb);
     int mirror = da < 0;
-    if ((da < 0) != (db < 0) || da == 0 || db == 0) goto linear;
+    if ((da < 0) != (db < 0) || flat(ma, da) || flat(mb, db)) goto linear;
     if (mirror)
         for (int i = 2; i < 9; i += 3) { ma[i] = -ma[i]; mb[i] = -mb[i]; }
     if (!polar(ma, ra, pa) || !polar(mb, rb, pb)) goto linear;
@@ -664,19 +674,18 @@ static void run_frames(PPCContext *c, Frame *p, Frame *f, const float *t, const 
         if (g_log > 1) rt_log("interp: run %d/%d of frame %u, t %.3f, fifo at %x\n", k + 1, n, g_frames, t[k], LD32(GL_FIFO_PTR) - BAR1);
         voodoo_load_state((int)(f - g_fr), g_slot, LD32(GL_FIFO_PTR) - BAR1);
         g_slot = (g_slot + 1) % g_slots;
-        for (int i = 0; i < f->nfl; i++) {
+        for (int i = 0; i < f->nfl && !rt_sandbox_stopped(); i++) {
             memcpy(fifo_words, g_ram + GL_FIFO_BASE, sizeof fifo_words);
             memcpy(g_ram + GL_STATE_LO, f->states + (size_t)i * GL_STATE_SIZE, GL_STATE_SIZE);
             memcpy(g_ram + GL_FIFO_BASE, fifo_words, sizeof fifo_words);
             for (uint32_t w = 0; w < f->fl[i].n; w++) ST32(f->fl[i].s0 + 4 * w, g_out[f->fl[i].off + w]);
             rt_call(c, GAME_ENH_HOOK_INTERP_FLUSH);
-            if (rt_sandbox_stopped()) break;
         }
+        if (!rt_sandbox_stopped()) voodoo_show_between(when[k]);   /* the Voodoo can stop it too */
         if (rt_sandbox_stopped()) {         /* the lists met data no longer theirs: none shown */
             g_stopped++;
             break;
         }
-        voodoo_show_between(when[k]);
         voodoo_handover();                  /* to the frontend now, ahead of its time */
     }
     voodoo_sandbox(0);

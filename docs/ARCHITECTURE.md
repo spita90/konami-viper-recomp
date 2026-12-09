@@ -1207,6 +1207,16 @@ the game's scene with every object moved to where it is at that moment, between 
   no known code, the budget spent; `sandbox_stop` in `runtime/cpu.c`, budget 2^31 cycles)
   unwinds the generated code back to `run_frames`, which drops that game frame's frames in
   between (`stopped` in the `RT_INTERP_LOG` line): 3 in 90 s of TD2 attract, none in GTI Club 2.
+  Replaced lists can also run on the CPU without a fault and send the Voodoo packets no list of
+  the game makes: Jurassic Park III closed after the pterodactyl stage (frame rate 120) on MAME's
+  `fatalerror` "aux buffer stride (2406) differs from color buffer stride (1)". In the sandbox
+  (`emu_shim::g_fault_throws`, set by `voodoo_sandbox`) `fatalerror` throws `emu_shim::fault`
+  instead of aborting; the bridge's entry points (`SANDBOX_GUARD`: register, LFB and I/O
+  accesses, `voodoo_load_state`, `voodoo_show_between`) catch it and call `rt_sandbox_fault`,
+  which stops the sandbox as above (its next call or budget check unwinds); the drain when the
+  sandbox ends catches it too, then `restore` puts the device back. The log says `voodoo, frame
+  in between not drawn:` and the message (5 at most). A `try` costs nothing while nothing is
+  thrown; outside the sandbox `fatalerror` still aborts.
   With `RT_INTERP_CHECK=1` 60 s of TD2 attract (and of GTI Club 2) and a scripted TD2 race
   (`RT_ENH_MENU`, `RT_INPUT`: START presses, full throttle, swerves) keep the RAM and the VRAM
   identical before and after; 98% of the race's objects paired.
@@ -1236,7 +1246,15 @@ the game's scene with every object moved to where it is at that moment, between 
   side) have a column negated first. The first version split the transposed matrix: the same for
   a rotation times a uniform scale (all of GTI Club 2's cars), but a model squashed along one axis
   (Thrill Drive 2's shadows on the road, `1d000008`, thousands a race) swelled and sheared
-  halfway when its car turned or rolled over: dark spikes around crashed cars. A `05` word is a
+  halfway when its car turned or rolled over: dark spikes around crashed cars. A matrix that
+  flattens (`flat`: its determinant under 1/1000 of the product of its columns' lengths, which
+  bounds it) is blended linearly instead: Jurassic Park III squashes the dinosaurs' models onto
+  the ground along the light for their shadows, and two such flattenings along slightly
+  different directions (the camera moved between the frames) gave a stretch that was no longer
+  flat, so in the frames in between the shadow stood up in black spikes over the crates and the
+  scenery (the exact test, a determinant of 0, never met them). Found on the attract's T-rex
+  (frame 13215 of a GPU capture): the frames in between drew 24 triangles of the shadow texture
+  above the horizon, none with the skins' vertices left as they were, none at t = 1. A `05` word is a
   matrix only if its 12 words are 0 or floats between 1e-19 and 1e12 (`matrix_like`): TD2's 2D
   pictures in the lists have `05` bytes. With less than half of the objects paired (a cut, a new
   screen), the frame is shown as it is.

@@ -140,6 +140,11 @@ template <typename T> inline T fmt_arg(T v) { return v; }
 inline const char *fmt_arg(const std::string &s) { return s.c_str(); }
 inline const char *fmt_arg(std::string &s) { return s.c_str(); }
 extern bool g_log_enabled;
+// frames in between (the sandbox): a fatal error stops that run instead of the program; the
+// bridge catches it, and the device's state is put back when the sandbox ends
+extern bool g_fault_throws;
+extern unsigned g_fault_logs;
+struct fault {};
 }
 
 template <typename... A> inline std::string string_format(const char *fmt, A &&...a)
@@ -155,6 +160,17 @@ template <typename... A> inline void osd_printf_info(const char *fmt, A &&...a)
 }
 template <typename... A> [[noreturn]] inline void fatalerror(const char *fmt, A &&...a)
 {
+	if (emu_shim::g_fault_throws)
+	{
+		if (emu_shim::g_fault_logs < 5)
+		{
+			emu_shim::g_fault_logs++;
+			rt_log("voodoo, frame in between not drawn: ");
+			rt_log(fmt, emu_shim::fmt_arg(a)...);
+			rt_log("\n");
+		}
+		throw emu_shim::fault();
+	}
 	rt_log("voodoo fatal: ");
 	rt_log(fmt, emu_shim::fmt_arg(a)...);
 	std::abort();

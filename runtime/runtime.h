@@ -25,6 +25,7 @@ typedef struct { PPCContext ctx; int64_t slice; } RtSandbox;
 void rt_sandbox_enter(PPCContext *c, RtSandbox *s);    /* guest code outside the emulated time */
 void rt_sandbox_leave(PPCContext *c, const RtSandbox *s);
 int rt_sandbox_stopped(void);                          /* the sandbox's code was stopped (cpu.c) */
+void rt_sandbox_fault(const char *why);                /* a device met what no list holds: stop it */
 uint64_t rt_timebase(void);
 void rt_shorten_slice(uint64_t until);
 

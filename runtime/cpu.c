@@ -414,6 +414,11 @@ static int sandbox_stop(PPCContext *c, const char *why, uint32_t at) {
     return 1;
 }
 int rt_sandbox_stopped(void) { return g_sandbox_stopped; }
+/* the Voodoo met packets no list of the game makes (its lists pointing at data since replaced,
+ * which still runs without a fault on the CPU): the code stops at its next call or check */
+void rt_sandbox_fault(const char *why) {
+    if (sandbox_stop(&g_ctx, why, 0)) g_ctx.budget = 0;
+}
 void rt_sandbox_enter(PPCContext *c, RtSandbox *s) {
     g_sandboxed = 1;
     g_sandbox_stopped = 0;

@@ -14,9 +14,10 @@ void epic_raise(int irq);
 void rt_log(const char *fmt, ...);
 void rt_pace_vblank(void);
 void rt_frame_published(uint64_t count, const uint32_t *pix, int w, int h);
+void rt_sandbox_fault(const char *why);
 }
 
-namespace emu_shim { bool g_log_enabled = false; }
+namespace emu_shim { bool g_log_enabled = false; bool g_fault_throws = false; unsigned g_fault_logs = 0; }
 voodoo_fbstats g_fbstats;
 
 // ------------------------------------------------------------------ shim singletons
@@ -268,14 +269,20 @@ static u64 s_wcount[64];          // per 512KB region of BAR0
 static u64 s_regcount[3][256];    // cmd/2d/3d register write counts
 static u64 s_lfb_writes, s_lfb_reads;
 
-uint32_t voodoo_reg_read(uint32_t off) { return s_dev->read(off >> 2); }
+// frames in between: what the device does with the lists run again is put back afterwards, and
+// a fatal error there (packets no list of the game makes: lists pointing at data the game has
+// since replaced, as when it loads the next stage) stops that run, not the program. A try costs
+// nothing while nothing is thrown, and nothing is thrown outside the sandbox.
+#define SANDBOX_GUARD(...) try { __VA_ARGS__; } catch (emu_shim::fault const &) { rt_sandbox_fault("voodoo"); }
+
+uint32_t voodoo_reg_read(uint32_t off) { SANDBOX_GUARD(return s_dev->read(off >> 2)) return 0; }
 void voodoo_reg_write(uint32_t off, uint32_t v, uint32_t mask)
 {
 	s_wcount[(off >> 19) & 63]++;
 	if (off >= 0x80000 && off < 0x100000) s_regcount[0][(off >> 2) & 0xff]++;
 	else if (off >= 0x100000 && off < 0x200000) s_regcount[1][(off >> 2) & 0xff]++;
 	else if (off >= 0x200000 && off < 0x600000) s_regcount[2][(off >> 2) & 0xff]++;
-	s_dev->write(off >> 2, v, mask);
+	SANDBOX_GUARD(s_dev->write(off >> 2, v, mask))
 }
 /* recomp: render the displayed buffers at n times the resolution (1 = native), from the next frame */
 void voodoo_set_scale(int n) { s_scale = n; if (s_dev) s_dev->set_render_scale(n); }
@@ -294,11 +301,11 @@ void voodoo_sandbox(int on)
 	if (!s_dev || !s_dev->gpu_active())
 		return;
 	if (on)
-		s_sandbox = 1;
+		s_sandbox = 1, emu_shim::g_fault_throws = true;
 	s_dev->gpu_sandbox(on != 0);   // off: runs what is left first, still sandboxed
 	if (!on)
 	{
-		s_sandbox = 0;
+		s_sandbox = 0, emu_shim::g_fault_throws = false;
 		if (s_sandbox_irqs)
 		{
 			static unsigned logged;
@@ -315,18 +322,18 @@ void voodoo_load_state(int state, int slot, uint32_t fifo)
 {
 	if (!s_dev || !s_dev->gpu_active())
 		return;
-	s_dev->gpu_sandbox_load(state, slot);
+	SANDBOX_GUARD(s_dev->gpu_sandbox_load(state, slot))
 	s_dev->cmdfifo_restart(fifo);
 }
 /* the frame in between just drawn is shown from emulated time `when` */
-void voodoo_show_between(uint64_t when) { if (s_dev && s_dev->gpu_active()) s_dev->gpu_sandbox_show(when); }
+void voodoo_show_between(uint64_t when) { if (s_dev && s_dev->gpu_active()) SANDBOX_GUARD(s_dev->gpu_sandbox_show(when)) }
 /* the list so far to the frontend now (frames in between) */
 void voodoo_handover(void) { if (s_dev && s_dev->gpu_active()) s_dev->gpu_handover(); }
 
-uint32_t voodoo_lfb_read(uint32_t off) { s_lfb_reads++; g_fbstats.lfb_read_mb[(off >> 20) & 15]++; return s_dev->read_lfb(off >> 2); }
-void voodoo_lfb_write(uint32_t off, uint32_t v, uint32_t mask) { s_lfb_writes++; g_fbstats.lfb_write_mb[(off >> 20) & 15]++; s_dev->write_lfb(off >> 2, v, mask); }
-uint32_t voodoo_io_read(uint32_t off) { return s_dev->read_io(off >> 2); }
-void voodoo_io_write(uint32_t off, uint32_t v, uint32_t mask) { s_dev->write_io(off >> 2, v, mask); }
+uint32_t voodoo_lfb_read(uint32_t off) { s_lfb_reads++; g_fbstats.lfb_read_mb[(off >> 20) & 15]++; SANDBOX_GUARD(return s_dev->read_lfb(off >> 2)) return 0; }
+void voodoo_lfb_write(uint32_t off, uint32_t v, uint32_t mask) { s_lfb_writes++; g_fbstats.lfb_write_mb[(off >> 20) & 15]++; SANDBOX_GUARD(s_dev->write_lfb(off >> 2, v, mask)) }
+uint32_t voodoo_io_read(uint32_t off) { SANDBOX_GUARD(return s_dev->read_io(off >> 2)) return 0; }
+void voodoo_io_write(uint32_t off, uint32_t v, uint32_t mask) { SANDBOX_GUARD(s_dev->write_io(off >> 2, v, mask)) }
 
 // copy of the most recent frame (thread-safe); returns frame counter
 uint64_t voodoo_get_frame(uint32_t *dst, int max_pixels, int *w, int *h)

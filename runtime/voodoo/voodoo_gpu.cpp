@@ -524,7 +524,7 @@ void voodoo_1_device::gpu_sandbox(bool on)
 		gpu_forget();                       // the next draw names its (shadow) target
 		return;
 	}
-	gpu_sandbox_drain();
+	try { gpu_sandbox_drain(); } catch (emu_shim::fault const &) {}   // dropped by the restore
 	m_sandbox_eager = false;
 	restore(m_sandbox_state);               // registers, FIFOs, renderer; the TMUs recompute
 	if (getenv("RT_INTERP_CHECK"))

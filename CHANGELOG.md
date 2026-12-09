@@ -7,6 +7,18 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+### Fixed
+
+- Jurassic Park III (frames in between, FRAME RATE 60 or 120): the game closed after the
+  pterodactyl stage (`voodoo fatal: Unsupported aux buffer stride (2406) differs from color
+  buffer stride (1)`). Drawing a frame in between again from lists the game had already replaced
+  sent the graphics chip commands that no list makes; that frame in between is now dropped, as
+  the ones that make the processor fault already were, and the game goes on.
+- Jurassic Park III (frames in between): the dinosaurs' shadows stood up in black spikes over the
+  ground, the crates and the scenery. A shadow is the model flattened onto the ground, and
+  blending two of them as a rotation and a stretch did not keep it flat; such a matrix is now
+  blended directly.
+
 ## [0.24.3] - 2026-12-04
 
 ### Added
