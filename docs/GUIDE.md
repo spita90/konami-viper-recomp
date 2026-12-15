@@ -35,7 +35,8 @@ technical design is in [ARCHITECTURE.md](ARCHITECTURE.md).
 - **Options**, on four pages. Left and right change a value (held, they repeat).
   - **Game:** the difficulty of each course, the language (English or Italian; Thrill
     Drive 2 JAA and AAA also offer Japanese), and the speedometer, km/h or mph.
-  - **Sound:** attract sound, music in game, music and effects volume.
+  - **Sound:** attract sound, music in game, music and effects volume; in Thrill Drive 2 also
+    SCREAM, which turns off the scream in the attract mode and in the races.
   - **Display:** window or fullscreen (F11 also switches it), the rendering resolution, and an
     fps counter. RESOLUTION renders the 3D scenes and the HUD at N times 512×384: 2X is
     1024×768, 3X fits 1080p, 4X 1440p, 6X 4K (5X and 6X for fast GPUs). AUTO, the default, picks
@@ -213,8 +214,10 @@ through SDL. Gamepads keep the layout above (and their rumble).
 
 - **INPUT MAPPING** (OPTIONS → CONTROLS, or the pause menu's CONTROLS) lists the driving
   actions: the steering axis, steer left and right, accelerator, brake, handbrake, shift up and
-  down, GEAR 1 to 6, START (in a race, the view) and the pause. COIN, TEST, SERVICE and the menus
-  keep the keys of the table above (and A, B and the D-pad on a G920 or G923 for Xbox). Enter on an action waits
+  down, GEAR 1 to 6, START (in a race, the view), the pause, and MENU OK and MENU BACK (to
+  confirm and go back in the menus from a wheel's buttons). COIN, TEST, SERVICE and the menus'
+  moves keep the keys of the table above (and a wheel's D-pad; A and B on a G920 or G923 for
+  Xbox are also MENU OK and MENU BACK). Enter on an action waits
   ten seconds for a key, a button, a hat direction or an axis and adds it; Left removes the last
   one; Esc cancels. Each action takes up to four bindings, from any devices: the keyboard and a
   wheel together, two shifters, and so on. RESET TO DEFAULTS brings back the keys of the table

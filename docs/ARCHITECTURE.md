@@ -329,7 +329,7 @@ OPTIONS, START GAME and MAIN MENU from the pause; the touch controls are not tri
   only STICK RESPONSE and INPUT MAPPING (no wheel, pedals, force feedback or rumble: the game's
   writes to `0xFFE20000` are a constant `0x07`, the motor off), and INPUT MAPPING lists the gun's
   actions over the same bindings: TRIGGER (the accelerator's), RELOAD (the brake's), ESCAPE LEFT
-  and RIGHT (the steering's), START, PAUSE.
+  and RIGHT (the steering's), START, PAUSE, MENU OK, MENU BACK.
 - **Controls** (`gun_inputs` in `frontend_sdl.c`, P1 only for now): the mouse aims (the pointer
   becomes a crosshair). Its position in the game's 4:3 area, as tall as the picture and centred,
   is scaled to the ranges above; outside it, the gun is off the screen. In widescreen the whole
@@ -742,8 +742,10 @@ The modules use the PowerOpen/AIX ABI: function pointers are descriptors `{code,
   is not also the game's START). A bound steering axis positions the wheel directly, without the
   ramp of the keys and the stick. `<binary>_controls.ini` holds them for both modes. INPUT
   MAPPING (`k_bind_act` in `enhanced.c`) lists the driving actions, START (issue #32: the view
-  in a race, on a wheel's button) and the pause: COIN, TEST, SERVICE and the menus' moves keep
-  their defaults and the file's lines, and are not shown.
+  in a race, on a wheel's button), the pause and the menus' OK and BACK (issue #37: only a
+  G920/G923 had them on a button by default, any other wheel needed the keyboard to confirm):
+  COIN, TEST, SERVICE and the menus' moves (a wheel's D-pad by default) keep their defaults and
+  the file's lines, and are not shown.
   - **A wheel plugged in is bound by itself** (the devices SDL calls wheels on macOS and Linux,
     DirectInput's DI8DEVTYPE_DRIVING on Windows; a G920 is one there only with Logitech G HUB,
     which takes it out of Xbox mode), each
@@ -1042,6 +1044,15 @@ classic mode is unchanged. Headless runs follow the same default: tests of the c
     port sets all the time after the first-run calibration; JAA's has all the time, `0x94`) and
     bits 4–0 music volume (0–30); `0x95` bits 7–3 effects volume;
     `0x97` bit 6 music in game, bit 5 scream, bit 4 siren.
+  - TD2's scream (issue #37: far louder than the other sounds): sound command `0x00170000`,
+    sent through `0x4B448` (= `0x9A0040`, the sound module's queue of 64 words, `0x9A0208`). The
+    attract sends it at `0x5F538` only while `0x97` bit 5 is set (SCREAM IN ATTRACT MODE, read by
+    `0x7392C`); a race at `0xAA8E8` and `0xAA908`, always. OPTIONS → SOUND → SCREAM is that bit,
+    and in the enhanced mode the hook `sound_cmd` (`0x9A0228`, the command stored at r4 + r5 and
+    the next index in r0, not yet stored) leaves the index where it was while the bit is clear,
+    so the queue never reads it (profile `enhanced.sound_mute`: `cmd`, `nvram`, `bit`). Only
+    sound commands pass there, a few dozen a second. Found by logging the queue's commands
+    (`RT_BP=9a0040` in an `RT_TRACE` build) with the bit set and clear.
   - GTI Club 2 fields: difficulty `0x8A`–`0x8D` (TOWN, COAST, MOUNTAIN, PROMOTION); `0x84` bit 5
     speedometer, bits 4–3 motor power, bit 2 record saving; `0x85` bit 7 promotion mode (on by
     default in both modes: set after the first-run calibration; ver EAA's starting NVRAM already

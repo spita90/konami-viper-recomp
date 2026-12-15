@@ -170,6 +170,9 @@
         "0x6c66c": "car_marker",
         "0x6a5a8": "car_draw"
       },
+      "sound": {
+        "0x9a0228": "sound_cmd"
+      },
       "gl": {
         "0x217bc": "projection",
         "0x21ae0": "projection",
@@ -180,6 +183,12 @@
         "0x20714": "interp_flush",
         "0x2a34c": "interp_swap"
       }
+    },
+    "sound_mute": {
+      "note": "the scream (sound command 0x00170000, through 0x4b448 = 0x9a0040, the sound module's queue): the attract's at 0x5f538 only while TEST MODE SCREAM IN ATTRACT MODE (NVRAM 0x97 bit 5, read by 0x7392c) is on, the race's at 0xaa8e8 and 0xaa908 always. The hook sound_cmd (0x9a0228, the queue's index not yet advanced) drops it in a race too while that bit is clear (enhanced mode: SOUND > SCREAM). The sound module is the same in EBB, JAA and AAA",
+      "cmd": "0x00170000",
+      "nvram": "0x97",
+      "bit": 5
     },
     "interp": {
       "note": "frames in between (runtime/interp.c): the gl hooks interp_flush and interp_swap above. After a 05 matrix the list sets the material (1d, 1e, 32, 30, 47, 2e, 46) and then calls the model with call_op (3b + list number): an object is named by that call, not by the word after the matrix (always 1d000008)",
@@ -473,6 +482,21 @@
         "bits": 5,
         "min": 0,
         "max": 30
+      },
+      {
+        "page": "sound",
+        "label": [
+          "SCREAM",
+          "URLO"
+        ],
+        "addr": "0x97",
+        "size": 1,
+        "shift": 5,
+        "bits": 1,
+        "min": 0,
+        "max": 1,
+        "values": "offon",
+        "note": "TEST MODE SCREAM IN ATTRACT MODE; in the enhanced mode it also mutes the scream in a race (sound_mute)"
       }
     ],
     "name_entry": {

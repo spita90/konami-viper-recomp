@@ -336,7 +336,7 @@ static void net_set_id_hook(PPCContext *c) {
 typedef struct { uint32_t addr; const char *name; } Hook;
 static const Hook k_hooks[] = GAME_ENH_HOOKS;
 enum { HOOK_NONE, HOOK_ATTRACT, HOOK_PROJECTION, HOOK_VIEWPORT, HOOK_NAME_INDEX, HOOK_NAME_CONFIRM, HOOK_WHEEL_SELECT, HOOK_NET_SET_ID,
-       HOOK_CAR_MARKER, HOOK_CAR_SELECT, HOOK_CAR_DRAW, HOOK_CAR_EFFECT, HOOK_START_STAGE };
+       HOOK_CAR_MARKER, HOOK_CAR_SELECT, HOOK_CAR_DRAW, HOOK_CAR_EFFECT, HOOK_START_STAGE, HOOK_SOUND_CMD };
 #define NHOOKS (sizeof k_hooks / sizeof k_hooks[0])
 
 /* the kind of the hook at pc, and for a wheel select its entry in k_wsel (*arg); the names are
@@ -347,7 +347,7 @@ static int hook_kind(uint32_t pc, int *arg) {
     if (!resolved) {
         static const char *const names[] = { "", "attract", "projection", "viewport", "name_index", "name_confirm",
                                              "", "net_set_id", "car_marker", "car_select", "car_draw", "car_effect",
-                                             "start_stage" };
+                                             "start_stage", "sound_cmd" };
         for (size_t i = 0; k_hooks[i].name; i++) {
             for (int k = 1; k < (int)(sizeof names / sizeof names[0]); k++)
                 if (!strcmp(k_hooks[i].name, names[k])) kind[i] = (signed char)k;
@@ -381,6 +381,21 @@ static void start_stage_hook(void) {
     rt_log("start: AREA %d STAGE %d (RT_START_AREA)\n", area, stage > 0 ? stage : 1);
 }
 
+#ifndef GAME_ENH_MUTE_CMD                   /* a game_config.h from before (make recomp) */
+#define GAME_ENH_MUTE_CMD 0u
+#define GAME_ENH_MUTE_NVRAM 0u
+#define GAME_ENH_MUTE_BIT 0
+#endif
+/* a sound command muted while its NVRAM bit is clear (profile sound_mute: Thrill Drive 2's scream,
+ * whose TEST MODE switch the game reads only in the attract, issue #37). The hook is where the sound
+ * module's queue (0x9a0208) has stored the command at r4 + r5 and is about to store the next index,
+ * r0: left at this one, the command is never read */
+static void sound_cmd_hook(PPCContext *c) {
+    if (GAME_ENH_MUTE_CMD && LD32(c->r[4] + c->r[5]) == GAME_ENH_MUTE_CMD &&
+        !(hw_nvram()[GAME_ENH_MUTE_NVRAM] >> GAME_ENH_MUTE_BIT & 1))
+        c->r[0] = c->r[5] >> 2;
+}
+
 void rt_hook(PPCContext *c, uint32_t pc) {
     if (interp_hook(c, pc)) return;          /* frames in between (interp.c) */
     int arg = 0;
@@ -395,6 +410,7 @@ void rt_hook(PPCContext *c, uint32_t pc) {
     case HOOK_CAR_EFFECT: if (g_enhanced) modes_car_effect(c); break;
     case HOOK_ATTRACT: g_attract_frame = g_frame ? g_frame : 1; break;
     case HOOK_START_STAGE: start_stage_hook(); break;
+    case HOOK_SOUND_CMD: if (g_enhanced) sound_cmd_hook(c); break;
     case HOOK_PROJECTION: {                  /* the current slot has just been written */
         uint32_t s = LD8(GAME_ENH_WIDE_PROJ_SLOT);
         if (!g_enhanced || s > 1) break;
@@ -1163,8 +1179,9 @@ static volatile int g_drop_id, g_drop_frames;
 #endif
 static int g_pause_controls, g_controls_cursor;
 /* CONTROLS, INPUT MAPPING (wheel.c): the actions with their bindings, over the options page or the
- * pause menu's CONTROLS; rows: the driving actions and the pause, RESET TO DEFAULTS, BACK. START,
- * COIN, TEST, SERVICE and the menus' moves keep their defaults (keys, a known wheel's buttons) */
+ * pause menu's CONTROLS; rows: the driving actions, the pause, the menus' OK and BACK (issue #37: a
+ * wheel other than a G920/G923 had them on the keyboard only), RESET TO DEFAULTS, BACK. COIN, TEST,
+ * SERVICE and the menus' moves keep their defaults (keys, a wheel's D-pad) */
 static int g_bind_open;
 static volatile int g_bind_cursor;
 static int g_detect_result;                 /* DETECT FFB DIRECTION: 0 not run, 1 done, 2 the wheel did not move */
@@ -1174,11 +1191,12 @@ static void pcal_close(int keep);
 #if GAME_LIGHTGUN
 /* a gun game (frontend_sdl.c, gun_inputs): the accelerator's bindings pull the trigger, the brake's
  * reload, the steering's are the ESCAPE buttons; the mouse and a pad's stick aim */
-static const int k_bind_act[] = { ACT_GAS, ACT_BRAKE, ACT_STEER_LEFT, ACT_STEER_RIGHT, ACT_START, ACT_PAUSE };
+static const int k_bind_act[] = { ACT_GAS, ACT_BRAKE, ACT_STEER_LEFT, ACT_STEER_RIGHT, ACT_START, ACT_PAUSE,
+                                   ACT_MENU_OK, ACT_MENU_BACK };
 #else
 static const int k_bind_act[] = { ACT_STEER, ACT_STEER_LEFT, ACT_STEER_RIGHT, ACT_GAS, ACT_BRAKE, ACT_HANDBRAKE,
                                    ACT_SHIFT_UP, ACT_SHIFT_DOWN, ACT_GEAR_1, ACT_GEAR_2, ACT_GEAR_3, ACT_GEAR_4,
-                                   ACT_GEAR_5, ACT_GEAR_6, ACT_START, ACT_PAUSE };
+                                   ACT_GEAR_5, ACT_GEAR_6, ACT_START, ACT_PAUSE, ACT_MENU_OK, ACT_MENU_BACK };
 #endif
 /* an action's name in INPUT MAPPING: a gun game's own for the actions it uses differently */
 static const char *bind_action_name(int act, int lang) {

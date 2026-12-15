@@ -11,6 +11,11 @@ version can change the build, the profiles or the command-line options.
 
 - Jurassic Park III: CROSSHAIR has an OFF choice (OPTIONS → CONTROLS and the pause menu), which
   hides the pointer for playing with a real light gun that moves the mouse (issue #35).
+- Thrill Drive 2: OPTIONS → SOUND → SCREAM turns off the scream, in the attract mode (the
+  TEST MODE's SCREAM IN ATTRACT MODE) and in the races too (issue #37).
+- INPUT MAPPING lists MENU OK and MENU BACK: the menus can be confirmed and left from any
+  wheel's buttons. Only a G920 or G923 had them by default; other wheels needed the keyboard
+  (issue #37).
 
 ### Changed
 

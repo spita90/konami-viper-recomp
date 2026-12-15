@@ -389,6 +389,11 @@ def write_config_header(g, out):
         # debugging (RT_START_AREA, RT_START_STAGE): the game's area and stage, halfwords from 0
         f"#define GAME_ENH_START_AREA 0x{int((enh.get('start_stage') or {}).get('area', '0'), 16):x}u",
         f"#define GAME_ENH_START_STAGE 0x{int((enh.get('start_stage') or {}).get('stage', '0'), 16):x}u",
+        # a sound command muted while an NVRAM bit is clear (Thrill Drive 2's scream: the TEST MODE's
+        # SCREAM IN ATTRACT MODE, in a race too), checked by the hook sound_cmd
+        f"#define GAME_ENH_MUTE_CMD 0x{int((enh.get('sound_mute') or {}).get('cmd', '0'), 16):08x}u",
+        f"#define GAME_ENH_MUTE_NVRAM 0x{int((enh.get('sound_mute') or {}).get('nvram', '0'), 16):x}u",
+        f"#define GAME_ENH_MUTE_BIT {int((enh.get('sound_mute') or {}).get('bit', 0))}",
         # widescreen: where the gl library keeps its projection slots and viewport (0: not supported)
         *[f"#define GAME_ENH_WIDE_{k.upper()} 0x{int((enh.get('widescreen') or {}).get(k, '0'), 16):x}u"
           for k in ('proj_matrix', 'proj_frustum', 'proj_slot', 'viewport')],
