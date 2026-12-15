@@ -7,6 +7,8 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+## [0.24.8] - 2026-12-15
+
 ### Added
 
 - Jurassic Park III: CROSSHAIR has an OFF choice (OPTIONS → CONTROLS and the pause menu), which
@@ -1059,7 +1061,8 @@ their builds set.
   (ver EBB) is playable at 30 fps with sound, and steering and pedals are calibrated
   automatically.
 
-[Unreleased]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.7...HEAD
+[Unreleased]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.8...HEAD
+[0.24.8]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.7...v0.24.8
 [0.24.7]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.6...v0.24.7
 [0.24.6]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.5...v0.24.6
 [0.24.5]: https://github.com/spita90/konami-viper-recomp/compare/v0.24.4...v0.24.5
