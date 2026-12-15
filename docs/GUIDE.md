@@ -376,8 +376,9 @@ The environment variables for debugging are described in
   widescreen (the guns cover the whole wider picture), frames in between (60 and 120 FPS). The
   attract mode's menu is at the upper left.
 - OPTIONS → CONTROLS (and the pause menu's CONTROLS) has CROSSHAIR: the system's pointer
-  (SYSTEM, the default) or a crosshair in white, red, green, yellow, cyan or magenta with a black
-  edge, and then CROSSHAIR SIZE (small, medium, large). Saved as `crosshair` and
+  (SYSTEM, the default), a crosshair in white, red, green, yellow, cyan or magenta with a black
+  edge, and then CROSSHAIR SIZE (small, medium, large), or OFF, no pointer at all, for a real
+  light gun that moves the mouse and has its own sight. Saved as `crosshair` and
   `crosshair_size` in the settings file. Classic mode has no menu: its sight is always the
   white crosshair, medium.
 - OPTIONS → GAME has SHOT FLASH: ON (the default) flashes the screen at each shot, as the

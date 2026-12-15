@@ -362,7 +362,9 @@ OPTIONS, START GAME and MAIN MENU from the pause; the touch controls are not tri
   game at every phase of its frame. The sight (`crosshair_apply`): the system's crosshair pointer, or, with CONTROLS →
   CROSSHAIR (enhanced, desktop; `crosshair`, `crosshair_size` in the settings), one drawn into
   an ARGB surface (25, 37 or 53 pixels: a ring, a cross broken in the middle, a dot, each in the
-  colour with a 1-pixel black edge) and made an `SDL_CreateColorCursor`, hot spot at the centre.
+  colour with a 1-pixel black edge) and made an `SDL_CreateColorCursor`, hot spot at the centre;
+  or none (OFF, `crosshair = 7`, appended so the saved values keep their meaning): the pointer
+  hidden (`SDL_ShowCursor`), for a real light gun that moves the mouse (issue #35).
   Made only when the option changes; the system draws the pointer (issue #35: the system's was
   hard to see in the night stage). Classic mode has no menu to choose it: `enh_init` sets the
   white one, medium (asked in issue #35 too; the picture is the game's, only the pointer changes). The driving bindings keep working: the
@@ -709,6 +711,10 @@ The modules use the PowerOpen/AIX ABI: function pointers are descriptors `{code,
       coarse). The 3dfx specifications do not give the hardware's equation ("the mipmap
       equation"); this is the mathematically correct level, not a proven bit-exact match.
     - Textures without perspective keep MAME's per-triangle LOD (their W' is constant).
+    - Cost: the software renderer takes it without a division, as half the log of the longer
+      footprint's square, (dS'/dx·W' − S'·dW'/dx)² + (…t…)², less the log of W'⁴ (two
+      `fast_log2`); its cost is then the old formula's (measured). The shader keeps the division
+      (float32: W'⁴ would overflow).
   - Debug: `RT_VOODOO_TEXLOG=1` prints each new texture setup (format, LOD range, split and
     multibase flags, base registers).
   - The `emu.h` shim underneath provides:

@@ -7,6 +7,16 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+### Added
+
+- Jurassic Park III: CROSSHAIR has an OFF choice (OPTIONS → CONTROLS and the pause menu), which
+  hides the pointer for playing with a real light gun that moves the mouse (issue #35).
+
+### Changed
+
+- Voodoo, software renderer: the LOD from the texel footprint (0.24.7) is computed without a
+  division per pixel, as light on the CPU as the formula before it.
+
 ## [0.24.7] - 2026-12-09
 
 ### Fixed

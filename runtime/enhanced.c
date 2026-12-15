@@ -651,7 +651,7 @@ static void settings_save(void) {
         fprintf(f, "# 0 = 4:3, 1 = 16:10, 2 = 16:9, 3 = 21:9\naspect = %d\n", g_set.aspect);
         fprintf(f, "stick_response = %d\n", frontend_stick_response());
         if (GAME_LIGHTGUN)
-            fprintf(f, "# the gun's sight: 0 = the system's pointer, 1-6 = white, red, green, yellow, cyan, magenta\n"
+            fprintf(f, "# the gun's sight: 0 = the system's pointer, 1-6 = white, red, green, yellow, cyan, magenta, 7 = none\n"
                        "crosshair = %d\n# 0-2 = small, medium, large\ncrosshair_size = %d\n",
                     frontend_crosshair_color(), frontend_crosshair_size());
         if (GAME_LIGHTGUN)
@@ -1096,7 +1096,7 @@ static const char *const k_text[T_COUNT][2] = {
     { "CROSSHAIR", "MIRINO" }, { "CROSSHAIR SIZE", "DIMENSIONE MIRINO" }, { "SHOT FLASH", "LAMPO DELLO SPARO" },
 };
 static const char *const k_stick_response_name[] = { "LINEAR", "SOFT", "EXTRA SOFT" };
-static const char *const k_crosshair_name[FRONTEND_CROSSHAIR_COLORS] = { "SYSTEM", "WHITE", "RED", "GREEN", "YELLOW", "CYAN", "MAGENTA" };
+static const char *const k_crosshair_name[FRONTEND_CROSSHAIR_COLORS] = { "SYSTEM", "WHITE", "RED", "GREEN", "YELLOW", "CYAN", "MAGENTA", "OFF" };
 static const char *const k_crosshair_size_name[FRONTEND_CROSSHAIR_SIZES] = { "SMALL", "MEDIUM", "LARGE" };
 static const char *const k_filtering_name[] = { "ORIGINAL", "DISABLED" };
 static const char *const k_renderer_name[] = { "HARDWARE", "SOFTWARE" };
@@ -1252,6 +1252,8 @@ int enh_escape(void) {
     return 1;
 }
 
+/* a sight drawn here, which has a size: not the system's, not none */
+static int xh_drawn(void) { return frontend_crosshair_color() > 0 && frontend_crosshair_color() != FRONTEND_CROSSHAIR_OFF; }
 static void change_crosshair(int dir) {
     frontend_set_crosshair((frontend_crosshair_color() + dir + FRONTEND_CROSSHAIR_COLORS) % FRONTEND_CROSSHAIR_COLORS,
                            frontend_crosshair_size());
@@ -1329,7 +1331,7 @@ static int pause_controls_items(int *items) {
 #ifndef VIPER_MOBILE                            /* the gun's sight: the mouse pointer */
     if (GAME_LIGHTGUN) {
         items[n++] = PC_CROSSHAIR;
-        if (frontend_crosshair_color()) items[n++] = PC_CROSSHAIR_SIZE;     /* the system's has its own */
+        if (xh_drawn()) items[n++] = PC_CROSSHAIR_SIZE;     /* the system's has its own, none has none */
     }
 #endif
     if (!GAME_LIGHTGUN) items[n++] = PC_RUMBLE;     /* Jurassic Park III drives no motor */
@@ -1400,7 +1402,7 @@ static int page_rows(int page, int *rows) {
 #ifndef VIPER_MOBILE                           /* the gun's sight: the mouse pointer */
         if (GAME_LIGHTGUN) {
             rows[n++] = -30;
-            if (frontend_crosshair_color()) rows[n++] = -31;   /* the system's has its own size */
+            if (xh_drawn()) rows[n++] = -31;   /* the system's has its own size, none has none */
         }
 #endif
         if (!GAME_LIGHTGUN) rows[n++] = -5;        /* Jurassic Park III drives no motor */

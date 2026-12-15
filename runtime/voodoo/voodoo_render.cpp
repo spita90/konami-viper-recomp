@@ -255,14 +255,11 @@ inline s32 ATTR_FORCE_INLINE compute_lodbase(s64 dsdx, s64 dsdy, s64 dtdx, s64 d
 // found the same in Unreal and fixed it the same way, 86Box/86Box#7966)
 inline s32 ATTR_FORCE_INLINE footprint_lod(double s, double t, double w, double dsdx, double dsdy, double dtdx, double dtdy, double dwdx, double dwdy)
 {
-	if (UNEXPECTED(w == 0))
-		return 8 << 8;
-	double const rw = 1.0 / w;
-	s *= rw;
-	t *= rw;
-	double const sx = (dsdx - s * dwdx) * rw, tx = (dtdx - t * dwdx) * rw;
-	double const sy = (dsdy - s * dwdy) * rw, ty = (dtdy - t * dwdy) * rw;
-	return fast_log2(std::max(sx * sx + tx * tx, sy * sy + ty * ty)) / 2;
+	// (dS'/dx W' - S' dW'/dx) / W'^2 and the others; the log of the longer one's length is half
+	// the log of its square less the log of W'^4: no division (the same cost as before, measured)
+	double const sx = dsdx * w - s * dwdx, tx = dtdx * w - t * dwdx;
+	double const sy = dsdy * w - s * dwdy, ty = dtdy * w - t * dwdy;
+	return (fast_log2(std::max(sx * sx + tx * tx, sy * sy + ty * ty)) - 2 * fast_log2(w * w)) / 2;
 }
 
 

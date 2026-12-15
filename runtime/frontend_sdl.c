@@ -390,9 +390,9 @@ static double g_pic_aspect = 4.0 / 3.0;   /* the picture's width / height (wider
  * drawn here in a colour, a ring and a cross with a black edge so that it shows on any picture
  * (issue #35: the system's was hard to see in the night stage). Made only when the option
  * changes: the system draws the pointer. */
-static int g_xh_color, g_xh_size = 1;    /* 0 = the system's; sizes small, medium, large */
+static int g_xh_color, g_xh_size = 1;    /* 0 = the system's, 7 none; sizes small, medium, large */
 static SDL_Cursor *g_xh_cursor;
-static const Uint32 k_xh_rgb[FRONTEND_CROSSHAIR_COLORS] = { 0, 0xffffff, 0xff3030, 0x30ff30, 0xffe000, 0x30e0ff, 0xff40ff };
+static const Uint32 k_xh_rgb[FRONTEND_CROSSHAIR_COLORS] = { 0, 0xffffff, 0xff3030, 0x30ff30, 0xffe000, 0x30e0ff, 0xff40ff, 0 };
 static int xh_in(double dx, double dy, double r, double t, double gap, double half, double grow) {
     double d = sqrt(dx * dx + dy * dy), w = t / 2 + grow;
     if (fabs(d - r) <= w || d <= w) return 1;                  /* the ring, the dot */
@@ -401,6 +401,9 @@ static int xh_in(double dx, double dy, double r, double t, double gap, double ha
 }
 static void crosshair_apply(void) {
     if (!g_win || !GAME_LIGHTGUN) return;
+    /* none: a real light gun (moving the mouse) has its own sight, the pointer is hidden (issue #35) */
+    SDL_ShowCursor(g_xh_color == FRONTEND_CROSSHAIR_OFF ? SDL_DISABLE : SDL_ENABLE);
+    if (g_xh_color == FRONTEND_CROSSHAIR_OFF) return;
     SDL_Cursor *c = NULL;
     if (g_xh_color > 0) {
         static const int k_px[FRONTEND_CROSSHAIR_SIZES] = { 25, 37, 53 };
