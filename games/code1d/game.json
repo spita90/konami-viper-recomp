@@ -446,7 +446,9 @@
       "note": "ranking name entry (the state at *(TOC+0x24c)): 0x9d940 takes the character from the steering (or steps it with the buttons) into r30, written to +0x25 right after 0x9da14; at 0x9d798 r31 is the confirmation (a button of the mask 0x418, or the accelerator pressed after a release, the flag +0x24). The wheel (TOC+0x250 + 0x24c) is these characters, then < (DEL) and > (END)",
       "chars": "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-",
       "index_reg": 30,
-      "confirm_reg": 31
+      "confirm_reg": 31,
+      "steer": true,
+      "steer_note": "issue #39: in the enhanced mode the letters come from steps (keys, D-pads), the steering the game gets centred; a wheel's axis steps them too (frontend_sdl.c wheel_actions)"
     }
   }
 }

@@ -678,6 +678,18 @@ static void wheel_actions(Uint32 now) {
     if (enh_name_entry_active()) {
         if (wheel_pressed(ACT_MENU_LEFT)) enh_name_step(-1);
         if (wheel_pressed(ACT_MENU_RIGHT)) enh_name_step(1);
+        /* Code One Dispatch (profile name_entry.steer, issue #39): the steering wheel too (the
+         * steering the game gets is centred meanwhile); turned past a quarter it steps a letter,
+         * and keeps stepping while held there */
+#ifndef GAME_ENH_NAME_STEER                 /* a game_config.h from before (make recomp) */
+#define GAME_ENH_NAME_STEER 0
+#endif
+        static int dir;
+        static Uint32 step_at;
+        double pos;
+        int d = GAME_ENH_NAME_STEER && wheel_steer(&pos) && g_input_focus ? (pos > 0.25) - (pos < -0.25) : 0;
+        if (d != dir) { dir = d; if (d) { enh_name_step(d); step_at = now + 400; } }
+        else if (d && (Sint32)(now - step_at) >= 0) { enh_name_step(d); step_at = now + 150; }
     } else if (enh_wheel_select_active()) {      /* the course select: the keys and pads step */
         if (left) enh_wheel_select_step(-1);
         if (right) enh_wheel_select_step(1);

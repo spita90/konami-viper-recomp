@@ -91,7 +91,8 @@ technical design is in [ARCHITECTURE.md](ARCHITECTURE.md).
 - **Ranking name:** when a result enters the rankings, type the initials on the keyboard
   instead of turning the wheel. Backspace deletes, Enter ends the name early. Left and right
   still browse the letters, and the accelerator (or START) takes the one shown, so a gamepad
-  works too (D-pad left and right, then R2 or A).
+  works too (D-pad left and right, then R2 or A). In Code One Dispatch a steering wheel browses
+  them too: turn it left or right and hold it there to keep going.
 - **Multiplayer:** up to four players race together over the Internet, as linked cabinets did;
   the CPU cars fill the rest of the grid (Thrill Drive 2 races 4 cars, GTI Club 2 6).
   - **Hosting:** MULTIPLAYER → HOST A GAME. The game opens its port on your router by itself

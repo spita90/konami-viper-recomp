@@ -91,7 +91,9 @@ The profile fields:
     game's wheel from index 0, followed by DEL and END; `index_reg` is the register holding the
     wheel index at the `name_index` hook, `index_field` (optional) a 16-bit copy of it at
     `offset` from register `reg`, and `confirm_reg` the result of the confirmation check at the
-    `name_confirm` hook;
+    `name_confirm` hook; `steer` (Code One Dispatch, issue #39): a steering wheel's axis steps the
+    characters too, turned past a quarter one step and then one every 150 ms while held (the
+    steering the game gets stays centred during the entry, as for the other games);
   - `text_fixes`: typos in the game's text textures, fixed in VRAM (section 5a). Each fix
     names a band of rows `y` of an A8 texture at `addr` (`stride` bytes per row), the CRC-32
     of the original band, the `spans` of its own columns that rebuild it (`[x0, x1]`, or

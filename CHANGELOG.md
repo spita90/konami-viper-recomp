@@ -12,6 +12,8 @@ version can change the build, the profiles or the command-line options.
 - Hardware renderer: diagnostic switches for drivers that draw something wrong, through
   `RT_GPU_DEFINES` (each turns one stage of the pixel shader off; see ARCHITECTURE). Without it
   nothing changes (issue #35).
+- Code One Dispatch: in the rankings' name entry a steering wheel browses the letters too
+  (issue #39).
 
 ## [0.24.8] - 2026-12-15
 

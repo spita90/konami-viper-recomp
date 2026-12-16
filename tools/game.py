@@ -168,17 +168,19 @@ def name_entry_config(ne):
     (runtime/enhanced.c). `chars` are the characters of the game's wheel from index 0, followed
     by DEL and END; at the "name_index" hook register `index_reg` holds the index the game took
     from the steering wheel, and `index_field` (optional) is a 16-bit copy of it at an offset
-    from a register; at the "name_confirm" hook `confirm_reg` holds the confirmation check."""
+    from a register; at the "name_confirm" hook `confirm_reg` holds the confirmation check.
+    `steer` (optional): a steering wheel's axis steps the characters too (Code One Dispatch)."""
     if not ne:
         return ["#define GAME_ENH_NAME_CHARS NULL", "#define GAME_ENH_NAME_INDEX_REG 0",
                 "#define GAME_ENH_NAME_FIELD_REG -1", "#define GAME_ENH_NAME_FIELD_OFF 0",
-                "#define GAME_ENH_NAME_CONFIRM_REG 0"]
+                "#define GAME_ENH_NAME_CONFIRM_REG 0", "#define GAME_ENH_NAME_STEER 0"]
     field = ne.get('index_field') or {}
     return [f"#define GAME_ENH_NAME_CHARS {c_str(ne['chars'])}",
             f"#define GAME_ENH_NAME_INDEX_REG {ne['index_reg']}",
             f"#define GAME_ENH_NAME_FIELD_REG {field.get('reg', -1)}",
             f"#define GAME_ENH_NAME_FIELD_OFF 0x{int(field.get('offset', '0'), 16):x}u",
-            f"#define GAME_ENH_NAME_CONFIRM_REG {ne['confirm_reg']}"]
+            f"#define GAME_ENH_NAME_CONFIRM_REG {ne['confirm_reg']}",
+            f"#define GAME_ENH_NAME_STEER {1 if ne.get('steer') else 0}"]
 
 
 def net_ghost_config(gh):
