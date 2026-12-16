@@ -7,6 +7,12 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+### Added
+
+- Hardware renderer: diagnostic switches for drivers that draw something wrong, through
+  `RT_GPU_DEFINES` (each turns one stage of the pixel shader off; see ARCHITECTURE). Without it
+  nothing changes (issue #35).
+
 ## [0.24.8] - 2026-12-15
 
 ### Added

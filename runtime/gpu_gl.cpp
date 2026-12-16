@@ -410,7 +410,11 @@ ivec4 fetch_texel(int sb, uint tm, vec3 it, inout int lod, ivec2 p)
 	uint base = sw(sb + TX_OFFSET + ilod);
 	int smax = wmask >> ilod, tmax = hmask >> ilod;
 	uint format = bf(tm, 8, 4), row = sw(sb + TX_LUT);
+#ifdef DIAG_POINT
+	if (true)
+#else
 	if ((lod == lodmin && !bit(tm, 2)) || (lod != lodmin && !bit(tm, 1)))
+#endif
 	{
 		s >>= ilod + 8;
 		t >>= ilod + 8;
@@ -566,7 +570,11 @@ void main()
 	}
 
 	// clipping, on the scaled target as the software renderer's
+#ifdef DIAG_NODISCARD
+	if (false)
+#else
 	if (bit(fbz, 0))
+#endif
 	{
 		uint cx = sw(S_CLIP_X), cy = sw(S_CLIP_Y);
 		int cl = int(cx & 0xffffu), cr = int(cx >> 16);
@@ -576,7 +584,11 @@ void main()
 			discard;
 	}
 	// stipple, pattern mode (the rotating mode depends on the pixel order)
+#ifndef DIAG_NODISCARD
 	if (bit(fbz, 2) && bit(fbz, 12))
+#else
+	if (false)
+#endif
 		if (((sw(S_STIPPLE) >> uint(((p.y & 3) << 3) | (~p.x & 7))) & 1u) == 0u)
 			discard;
 
@@ -613,7 +625,11 @@ void main()
 		wf = wfloat(iterw);
 	}
 	int iterz = it[4];
+#ifdef DIAG_ZBUF
+	int depthval = (bit(fbz, 4) || bit(fbz, 10)) ? depth_value(fbz & ~8u, cp, wf, iterz) : 0xffff;
+#else
 	int depthval = (bit(fbz, 4) || bit(fbz, 10)) ? depth_value(fbz, cp, wf, iterz) : 0xffff;
+#endif
 
 	// textures: TMU1 feeds TMU0
 	ivec4 texel = ivec4(0);
@@ -653,12 +669,16 @@ void main()
 	ivec4 co = ivec4(0);
 	uint sel = bf(cp, 0, 2);
 	co.rgb = sel == 0u ? color.rgb : sel == 1u ? texel.rgb : sel == 2u ? c1.rgb : ivec3(0);
+#ifndef DIAG_NODISCARD
 	if (bit(fbz, 1) && chroma_keyed(co.rgb))
 		discard;
+#endif
 	sel = bf(cp, 2, 2);
 	co.a = sel == 0u ? color.a : sel == 1u ? texel.a : sel == 2u ? c1.a : 0;
+#ifndef DIAG_NODISCARD
 	if (bit(fbz, 13) && (co.a & 1) == 0)
 		discard;
+#endif
 	ivec4 cl;
 	bool local0 = bit(cp, 7) ? (texel.a & 0x80) != 0 : bit(cp, 4);
 	cl.rgb = local0 ? c0.rgb : color.rgb;
@@ -690,9 +710,16 @@ void main()
 	if (bit(cp, 25)) color.a ^= 255;
 	if (bit(cp, 16)) color.rgb ^= ivec3(255);
 
+#ifdef DIAG_SHOWTEX
+	if (tm0 != 0xffffffffu) color = ivec4(texel.rgb, 255);
+#endif
 	// alpha test
 	uint am = sw(S_ALPHAMODE);
+#ifdef DIAG_NOALPHATEST
+	if (false)
+#else
 	if (bit(am, 0))
+#endif
 	{
 		int ref = int(sw(S_ALPHAREF));
 		uint fn = bf(am, 1, 3);
@@ -705,7 +732,11 @@ void main()
 	// fog (apply_fogging)
 	ivec4 prefog = color;
 	uint fm = sw(S_FOGMODE);
+#ifdef DIAG_NOFOG
+	if (false)
+#else
 	if (bit(fm, 0))
+#endif
 	{
 		ivec3 fc = unpack(sw(S_FOGCOLOR)).rgb;
 		if (bit(fm, 5))
@@ -745,7 +776,11 @@ void main()
 	// opaque pixels, which most blended draws are)
 	o_color = vec4(to565(color.rgb, fbz, p), float(color.a) / 255.0);
 	o_prefog = vec4(vec3(prefog.rgb) / 255.0, 1.0);
+#ifdef DIAG_DEPTH0
+	gl_FragDepth = 0.0;
+#else
 	gl_FragDepth = float(depthval) / 65536.0;
+#endif
 }
 )";
 
@@ -895,7 +930,12 @@ std::string es_source(std::string t)
 
 GLuint compile(GLenum type, const char *src)
 {
-	// RT_GPU_DEFINES="A B" (profiling): #define A, B after the #version line
+	// RT_GPU_DEFINES="A B" (profiling, diagnosis): #define A, B after the #version line. The pixel
+	// shader's switches, one stage off or simplified at a time (a driver that draws something wrong,
+	// issue #35): DBG_NOTEX (no textures, grey), DIAG_SHOWTEX (the textures as they are, opaque),
+	// DIAG_POINT (no bilinear filter), DIAG_NOALPHATEST, DIAG_NOFOG, DIAG_NODISCARD (no clip,
+	// stipple, chroma key or alpha mask), DIAG_ZBUF (the depth from Z, not W), DIAG_DEPTH0 (every
+	// pixel nearest)
 	std::string text(src);
 #ifdef VIPER_GLES
 	text = es_source(text);

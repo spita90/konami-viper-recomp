@@ -2103,7 +2103,14 @@ the software frames of the same run (`--frames DIR`) and writes software | GPU |
 (`tools/ppm2png.py` converts them). The replay also times the GPU work of each list (timer
 queries), and `RT_GPU_DEFINES="DBG_NOTEX DBG_FLAT"` compiles profiling variants of the shader:
 TD2 at 2X 16:9 on an M4 Pro, about 2 ms per list, of which textures 0.65 ms and the rest of the
-pixel pipeline 0.9 ms. `RT_GPU_BENCH` prints the GPU time per vblank at exit. GTI Club 2's attract at 1X: 4.6% of the pixels differ, by at most
+pixel pipeline 0.9 ms. For a driver that draws something wrong (issue #35: Jurassic Park III's
+barge cabin missing on a Radeon Vega's Windows driver only), the same variable takes switches that
+turn one stage of the pixel shader off or simplify it, to be tried one at a time where the picture
+is wrong: `DBG_NOTEX` (no textures, grey), `DIAG_SHOWTEX` (the textures as they are, opaque),
+`DIAG_POINT` (no bilinear filter), `DIAG_NOALPHATEST`, `DIAG_NOFOG`, `DIAG_NODISCARD` (no clip,
+stipple, chroma key or alpha mask), `DIAG_ZBUF` (the depth from Z, not W), `DIAG_DEPTH0` (every
+pixel nearest). Without the variable the shader is the same (checked: a Jurassic Park III capture,
+45 pictures, byte for byte). `RT_GPU_BENCH` prints the GPU time per vblank at exit. GTI Club 2's attract at 1X: 4.6% of the pixels differ, by at most
 24 and only on translucent ones (shadows, the filtered edges of sprites); opaque pixels are exact.
 - A TMU whose combine equation is the identity has its equation bits cleared in the normalized mode
   and a flag in `rasterizer_params::generic()` (`GENERIC_TEX0/1_IDENTITY`); the state carries those
