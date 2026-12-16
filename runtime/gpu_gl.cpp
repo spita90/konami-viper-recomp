@@ -622,14 +622,25 @@ void main()
 		if (fr != vec2(0.0))
 			w = add64(w, from_float64(fr.x * to_float64(t64(T_DWDX)) + fr.y * to_float64(t64(T_DWDY))));
 		iterw = uvec2(w.x << 16, (w.y << 16) | (w.x >> 16));
+#ifdef DIAG_WFLOAT
+		// the same depth from a float W (16.32 << 16), without the 64-bit integers: the exponent
+		// is the leading zeros', the mantissa's top 12 bits the fraction (as wfloat)
+		float fw = (to_float64(t64(T_STARTW)) + float(dy) * to_float64(t64(T_DWDY)) + float(dx) * to_float64(t64(T_DWDX)) +
+			fr.x * to_float64(t64(T_DWDX)) + fr.y * to_float64(t64(T_DWDY))) * 65536.0;
+		if (fw < 0.0) wf = 0;
+		else if (fw == 0.0) wf = 0xffff;
+		else
+		{
+			uint b = floatBitsToUint(fw);
+			int e = 47 - (int((b >> 23) & 255u) - 127);
+			wf = e < 0 ? 0 : e >= 16 ? 0xffff : ((e << 12) | int(~(b >> 11) & 0xfffu)) + 1;
+		}
+#else
 		wf = wfloat(iterw);
+#endif
 	}
 	int iterz = it[4];
-#ifdef DIAG_ZBUF
-	int depthval = (bit(fbz, 4) || bit(fbz, 10)) ? depth_value(fbz & ~8u, cp, wf, iterz) : 0xffff;
-#else
 	int depthval = (bit(fbz, 4) || bit(fbz, 10)) ? depth_value(fbz, cp, wf, iterz) : 0xffff;
-#endif
 
 	// textures: TMU1 feeds TMU0
 	ivec4 texel = ivec4(0);
@@ -776,11 +787,7 @@ void main()
 	// opaque pixels, which most blended draws are)
 	o_color = vec4(to565(color.rgb, fbz, p), float(color.a) / 255.0);
 	o_prefog = vec4(vec3(prefog.rgb) / 255.0, 1.0);
-#ifdef DIAG_DEPTH0
-	gl_FragDepth = 0.0;
-#else
 	gl_FragDepth = float(depthval) / 65536.0;
-#endif
 }
 )";
 
@@ -934,8 +941,8 @@ GLuint compile(GLenum type, const char *src)
 	// shader's switches, one stage off or simplified at a time (a driver that draws something wrong,
 	// issue #35): DBG_NOTEX (no textures, grey), DIAG_SHOWTEX (the textures as they are, opaque),
 	// DIAG_POINT (no bilinear filter), DIAG_NOALPHATEST, DIAG_NOFOG, DIAG_NODISCARD (no clip,
-	// stipple, chroma key or alpha mask), DIAG_ZBUF (the depth from Z, not W), DIAG_DEPTH0 (every
-	// pixel nearest)
+	// stipple, chroma key or alpha mask), DIAG_WFLOAT (the W depth from floats, not the 64-bit
+	// integers)
 	std::string text(src);
 #ifdef VIPER_GLES
 	text = es_source(text);

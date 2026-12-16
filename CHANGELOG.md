@@ -7,6 +7,12 @@ version can change the build, the profiles or the command-line options.
 
 ## [Unreleased]
 
+### Changed
+
+- Hardware renderer, diagnostic switches: `DIAG_WFLOAT` (the W depth from floats) replaces
+  `DIAG_ZBUF` and `DIAG_DEPTH0`, which left too little of the picture to tell anything
+  (issue #35).
+
 ## [0.24.9] - 2026-12-16
 
 ### Added

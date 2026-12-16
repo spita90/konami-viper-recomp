@@ -2110,8 +2110,10 @@ barge cabin missing on a Radeon Vega's Windows driver only), the same variable t
 turn one stage of the pixel shader off or simplify it, to be tried one at a time where the picture
 is wrong: `DBG_NOTEX` (no textures, grey), `DIAG_SHOWTEX` (the textures as they are, opaque),
 `DIAG_POINT` (no bilinear filter), `DIAG_NOALPHATEST`, `DIAG_NOFOG`, `DIAG_NODISCARD` (no clip,
-stipple, chroma key or alpha mask), `DIAG_ZBUF` (the depth from Z, not W), `DIAG_DEPTH0` (every
-pixel nearest). Without the variable the shader is the same (checked: a Jurassic Park III capture,
+stipple, chroma key or alpha mask), `DIAG_WFLOAT` (the W depth, also the fog's, from floats
+instead of the 64-bit integer arithmetic: the same picture but for 0.05% of its pixels, by
+rounding). `DIAG_ZBUF` and `DIAG_DEPTH0` (0.24.9) went: with the depth from Z or every pixel
+nearest, little more than the river's reflection was left to look at. Without the variable the shader is the same (checked: a Jurassic Park III capture,
 45 pictures, byte for byte). `RT_GPU_BENCH` prints the GPU time per vblank at exit. GTI Club 2's attract at 1X: 4.6% of the pixels differ, by at most
 24 and only on translucent ones (shadows, the filtered edges of sprites); opaque pixels are exact.
 - A TMU whose combine equation is the identity has its equation bits cleared in the normalized mode
